@@ -4,7 +4,7 @@
 #           (Synchronized from ip-quality/ip.sh)
 # ==============================================================================
 
-IP_MOD_VERSION="v2026.12.24"
+IP_MOD_VERSION="v2026.12.24.1"
 
 # ----------------------------- DNS Unlock Method Check ------------------------
 check_dns_unlock_method() {
@@ -129,6 +129,13 @@ probe_db_ipforai() {
         "as_cat=" + s(.asMetadata.category // .peeringdbMetadata.category // .ownershipProfile.asnEntity.category),
         "dual_isp=" + s(.ownershipProfile.dualIspStatus),
         "route_type=" + s(.routingProfile.routeType),
+        "route_conf=" + s(.routingProfile.confidence),
+        "route_ptr_only=" + (
+            if ((.routingProfile.evidence // []) | length) > 0 and
+               ([.routingProfile.evidence[]? | tostring | test("主机名归属|hostname"; "i")] | any) and
+               ([.routingProfile.evidence[]? | tostring | test("广播前缀|多个地区|anycast"; "i")] | any | not)
+            then "true" else "false" end
+        ),
         "px_is_proxy=" + s(.riskProfile.isProxy),
         "px_type=" + s(.riskProfile.proxyType),
         "px_usage=" + s(.riskProfile.usageType),
@@ -150,6 +157,50 @@ probe_db_ipforai() {
         "claude_policy=" + s([.products.products[]? | select(.serviceId=="claude") | .regionPolicyStatus][0]),
         "chatgpt_policy=" + s([.products.products[]? | select(.serviceId=="chatgpt") | .regionPolicyStatus][0])
     ' <<<"$resp" >"$out"
+}
+
+# Determine Native IP (1) vs Broadcast/Anycast IP (0) by prioritizing authoritative RIR
+# country & Anycast status over unverified reverse-DNS PTR TLD heuristics (e.g. OVH *.eu).
+# Args: <cc> <rir_cc> <sub_reg_cc> <reg_cc> <auth_status_chk> <ippure_bcast> <ipforai_route> <ipforai_conf> <ipforai_ptr_only>
+resolve_is_native_ip() {
+    local _cc="$1" _rir_cc="$2" _sub_cc="$3" _reg_cc="$4" _auth_st="$5"
+    local _ipp_bc="$6" _ai_rt="$7" _ai_conf="$8" _ai_ptr="$9"
+
+    if [[ "${_auth_st^^}" == *"ANYCAST"* ]]; then
+        printf '0'
+        return 0
+    fi
+    if [[ "$_ai_rt" == "anycast_likely" && "$_ai_ptr" != "true" ]]; then
+        local _rir_native_ok=0
+        if [[ -n "$_cc" && ( -n "$_rir_cc" || -n "$_sub_cc" ) ]]; then
+            if [[ ( -z "$_rir_cc" || "$_rir_cc" == "$_cc" ) && ( -z "$_sub_cc" || "$_sub_cc" == "$_cc" ) ]]; then
+                _rir_native_ok=1
+            fi
+        fi
+        if ((_rir_native_ok == 0)) || [[ "$_ipp_bc" == "true" || "$_ai_conf" == "high" ]]; then
+            printf '0'
+            return 0
+        fi
+    fi
+    if [[ -n "$_rir_cc" || -n "$_sub_cc" ]]; then
+        if [[ -n "$_rir_cc" && -n "$_cc" && "$_rir_cc" != "$_cc" ]]; then
+            printf '0'
+            return 0
+        elif [[ -n "$_sub_cc" && -n "$_cc" && "$_sub_cc" != "$_cc" ]]; then
+            printf '0'
+            return 0
+        fi
+        printf '1'
+        return 0
+    fi
+    if [[ "$_ipp_bc" == "true" || "$_ai_rt" == "geo_mismatch" ]]; then
+        printf '0'
+        return 0
+    elif [[ -n "$_cc" && -n "$_reg_cc" && "$_cc" != "$_reg_cc" && "$_ipp_bc" != "false" ]]; then
+        printf '0'
+        return 0
+    fi
+    printf '1'
 }
 
 probe_authoritative_rir() {
@@ -3395,25 +3446,13 @@ inspect_ip() {
     fi
 
     # Native vs Broadcast (Authoritative RIR primary/subnet country vs actual GeoIP country)
-    local ippure_bcast ipforai_route auth_status_chk is_native=1
+    local ippure_bcast ipforai_route ipforai_conf ipforai_ptr_only auth_status_chk is_native=1
     ippure_bcast=$(kv_get "$dir/ippure" "is_bcast")
     ipforai_route=$(kv_get "$dir/ipforai" "route_type")
+    ipforai_conf=$(kv_get "$dir/ipforai" "route_conf")
+    ipforai_ptr_only=$(kv_get "$dir/ipforai" "route_ptr_only")
     auth_status_chk="$(kv_get "$dir/pfxhist" "rdap_type") $(kv_get "$dir/pfxhist" "w_status")"
-    if [[ "$ipforai_route" == "anycast_likely" || "${auth_status_chk^^}" == *"ANYCAST"* ]]; then
-        is_native=0
-    elif [[ -n "$rir_cc" || -n "$sub_reg_cc" ]]; then
-        if [[ -n "$rir_cc" && -n "$cc" && "$rir_cc" != "$cc" ]]; then
-            is_native=0
-        elif [[ -n "$sub_reg_cc" && -n "$cc" && "$sub_reg_cc" != "$cc" ]]; then
-            is_native=0
-        fi
-    else
-        if [[ "$ippure_bcast" == "true" || "$ipforai_route" == "geo_mismatch" ]]; then
-            is_native=0
-        elif [[ -n "$cc" && -n "$reg_cc" && "$cc" != "$reg_cc" && "$ippure_bcast" != "false" ]]; then
-            is_native=0
-        fi
-    fi
+    is_native=$(resolve_is_native_ip "$cc" "$rir_cc" "$sub_reg_cc" "$reg_cc" "$auth_status_chk" "$ippure_bcast" "$ipforai_route" "$ipforai_conf" "$ipforai_ptr_only")
 
     local dual_isp ippure_res net_type
     dual_isp=$(kv_get "$dir/ipforai" "dual_isp")

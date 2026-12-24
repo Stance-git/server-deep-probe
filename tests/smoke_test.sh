@@ -20,10 +20,10 @@ grep -q "\-\-no-paste" <<<"$help_out"
 grep -q "\-\-no-log" <<<"$help_out"
 grep -q "Modules: core=" <<<"$help_out"
 ver_out=$("$TARGET" -V)
-grep -qE "^  core : v[0-9]{4}\.[0-9]{2}\.[0-9]{2}$" <<<"$ver_out"
-grep -qE "^  hw   : v[0-9]{4}\.[0-9]{2}\.[0-9]{2}$" <<<"$ver_out"
-grep -qE "^  ip   : v[0-9]{4}\.[0-9]{2}\.[0-9]{2}$" <<<"$ver_out"
-grep -qE "^  net  : v[0-9]{4}\.[0-9]{2}\.[0-9]{2}$" <<<"$ver_out"
+grep -qE "^  core : v[0-9]{4}\.[0-9]{2}\.[0-9]{2}(\.[0-9]+)?$" <<<"$ver_out"
+grep -qE "^  hw   : v[0-9]{4}\.[0-9]{2}\.[0-9]{2}(\.[0-9]+)?$" <<<"$ver_out"
+grep -qE "^  ip   : v[0-9]{4}\.[0-9]{2}\.[0-9]{2}(\.[0-9]+)?$" <<<"$ver_out"
+grep -qE "^  net  : v[0-9]{4}\.[0-9]{2}\.[0-9]{2}(\.[0-9]+)?$" <<<"$ver_out"
 
 echo "[3/8] Verifying absence of hardcoded credentials and personal paths..."
 if grep -v 'user:pass@host:port' "$TARGET" | grep -qE 'socks5h?://[^ "<>]+@|(ghp_|gho_|github_pat_)[A-Za-z0-9_]+'; then
@@ -304,6 +304,13 @@ rtt_mock=$(
     probe_tcp_port_ms "example.com" 5201 4
 )
 [[ "$rtt_mock" == "6.5" ]] || { echo "FAIL: probe_tcp_port_ms DNS subtraction / IFS safety=$rtt_mock"; exit 1; }
+
+# Verify Native vs Broadcast/Anycast IP resolver (OVH *.eu PTR false-positive guard vs real Anycast)
+[[ "$(resolve_is_native_ip "FR" "FR" "FR" "FR" "ALLOCATED PA" "false" "anycast_likely" "medium" "true")" == "1" ]]  || { echo "FAIL: OVH .eu PTR must stay native"; exit 1; }
+[[ "$(resolve_is_native_ip "FR" "FR" "FR" "FR" "ALLOCATED PA" "false" "anycast_likely" "medium" "false")" == "1" ]] || { echo "FAIL: medium heuristic must not override RIR+IPPure"; exit 1; }
+[[ "$(resolve_is_native_ip "US" "US" "US" "US" "ALLOCATED" "false" "anycast_likely" "high" "false")" == "0" ]]      || { echo "FAIL: high-confidence BGP Anycast must be broadcast"; exit 1; }
+[[ "$(resolve_is_native_ip "FR" "FR" "FR" "FR" "ASSIGNED ANYCAST" "false" "native_likely" "high" "false")" == "0" ]] || { echo "FAIL: RIR ANYCAST must be broadcast"; exit 1; }
+[[ "$(resolve_is_native_ip "HK" "US" "US" "US" "ALLOCATED PA" "false" "native_likely" "medium" "false")" == "0" ]]  || { echo "FAIL: cross-country BGP broadcast"; exit 1; }
 
 cleanup_all
 [[ ! -e "$WORK_ROOT" ]] || { echo "FAIL: cleanup_all left WORK_ROOT behind"; exit 1; }

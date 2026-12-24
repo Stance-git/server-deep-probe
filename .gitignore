@@ -1,0 +1,11 @@
+*.log
+*.tmp
+.env*
+.DS_Store
+scratch/
+sdp_history.md
+report*.md
+report*.json
+report*.svg
+report*.ansi
+report*.txt

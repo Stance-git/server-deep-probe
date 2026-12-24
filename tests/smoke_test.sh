@@ -1,0 +1,288 @@
+#!/usr/bin/env bash
+# ==============================================================================
+# Smoke, Static & Unit Verification Suite for Server DeepProbe (sdp.sh)
+# Safe to commit and run in CI (zero credentials, zero destructive actions).
+# ==============================================================================
+
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+TARGET="$SCRIPT_DIR/sdp.sh"
+
+echo "[1/8] Rebuilding standalone sdp.sh from modular src/*.sh..."
+"$SCRIPT_DIR/build.sh"
+
+echo "[2/8] Checking CLI --help (-h) and independent module --version (-V)..."
+help_out=$("$TARGET" -h)
+grep -q "SERVER DEEPPROBE" <<<"$help_out"
+grep -q "\-M <hw,ip,net>" <<<"$help_out"
+grep -q "\-\-no-paste" <<<"$help_out"
+grep -q "\-\-no-log" <<<"$help_out"
+grep -q "Modules: core=" <<<"$help_out"
+ver_out=$("$TARGET" -V)
+grep -qE "^  core : v[0-9]{4}\.[0-9]{2}\.[0-9]{2}$" <<<"$ver_out"
+grep -qE "^  hw   : v[0-9]{4}\.[0-9]{2}\.[0-9]{2}$" <<<"$ver_out"
+grep -qE "^  ip   : v[0-9]{4}\.[0-9]{2}\.[0-9]{2}$" <<<"$ver_out"
+grep -qE "^  net  : v[0-9]{4}\.[0-9]{2}\.[0-9]{2}$" <<<"$ver_out"
+
+echo "[3/8] Verifying absence of hardcoded credentials and personal paths..."
+if grep -v 'user:pass@host:port' "$TARGET" | grep -qE 'socks5h?://[^ "<>]+@|(ghp_|gho_|github_pat_)[A-Za-z0-9_]+'; then
+    echo "FAIL: Found hardcoded credentials or token in $TARGET!" >&2
+    exit 1
+fi
+if grep -qE '/root/|/home/[A-Za-z0-9._-]+/' "$TARGET"; then
+    echo "FAIL: Found hardcoded local home path in $TARGET!" >&2
+    exit 1
+fi
+
+echo "[4/8] Verifying runtime curl calls use -q and explicit User-Agent (-A)..."
+if grep -nE '(^|[[:space:](])curl[[:space:]]' "$TARGET" | grep -vE '^[0-9]+:[[:space:]]*#|curl -q -A|command -v curl|install.*curl|apk add.*curl|pacman.*curl|brew install.*curl'; then
+    echo "FAIL: Found runtime curl call missing -q or -A in $TARGET!" >&2
+    exit 1
+fi
+
+echo "[5/8] Unit-testing Geekbench 5 CSV & HTML score parsers..."
+bash -c '
+set -euo pipefail
+TMP_LIB=$(mktemp)
+TMP_OUT=$(mktemp)
+sed "\$d" "'"$TARGET"'" >"$TMP_LIB"
+# shellcheck disable=SC1090
+source "$TMP_LIB"
+trap "cleanup_all; rm -f \"$TMP_LIB\" \"$TMP_OUT\"" EXIT
+
+sample_csv="Benchmark,Score,Description
+Single-Core,1485,
+Multi-Core,8920,
+Single-Core Performance,,
+AES-XTS,1950,3.25 GB/sec
+SQLite,1410,48.2 Krows/sec
+Multi-Core Performance,,
+AES-XTS,11200,18.6 GB/sec"
+
+parse_gb5_csv_text "$sample_csv" "$TMP_OUT"
+[[ "$(kv_get "$TMP_OUT" "single")" == "1485" ]] || { echo "FAIL: GB5 CSV single"; exit 1; }
+[[ "$(kv_get "$TMP_OUT" "multi")" == "8920" ]]  || { echo "FAIL: GB5 CSV multi"; exit 1; }
+[[ "$(kv_get "$TMP_OUT" "sub_count")" == "3" ]] || { echo "FAIL: GB5 CSV sub_count"; exit 1; }
+
+sample_html="<html><body>
+<div class=\"score\">1512</div>
+<div class='\''score'\''>9340</div>
+<h3>Single-Core Performance</h3>
+<table><tr><td class='\''name'\''>AES-XTS</td><td class='\''score'\''>2010 <span class='\''description'\''>3.41 GB/sec</span></td></tr></table>
+</body></html>"
+
+parse_gb5_html_text "$sample_html" "$TMP_OUT"
+[[ "$(kv_get "$TMP_OUT" "single")" == "1512" ]] || { echo "FAIL: GB5 HTML single"; exit 1; }
+[[ "$(kv_get "$TMP_OUT" "multi")" == "9340" ]]  || { echo "FAIL: GB5 HTML multi"; exit 1; }
+[[ "$(kv_get "$TMP_OUT" "sub_count")" == "1" ]] || { echo "FAIL: GB5 HTML sub_count"; exit 1; }
+'
+
+echo "[6/8] Unit-testing Enterprise SATA (Intel 32MiB & ID 233), NVMe & SAS SMART parser..."
+bash -c '
+set -euo pipefail
+TMP_LIB=$(mktemp)
+sed "\$d" "'"$TARGET"'" >"$TMP_LIB"
+# shellcheck disable=SC1090
+source "$TMP_LIB"
+trap "cleanup_all; rm -f \"$TMP_LIB\"" EXIT
+
+# Intel Enterprise SATA SSD (ID 233 VALUE=98 RAW=0, ID 225/241 Host_Writes_32MiB)
+intel_sata="Device Model:     INTEL SSDSC2BB480G7
+Serial Number:    PHWA712300ABCDEF
+User Capacity:    480,103,981,056 bytes [480 GB]
+Rotation Rate:    Solid State Device
+SATA Version is:  SATA 3.1, 6.0 Gb/s (current: 6.0 Gb/s)
+SMART overall-health self-assessment test result: PASSED
+ID# ATTRIBUTE_NAME          FLAG     VALUE WORST THRESH TYPE      UPDATED  WHEN_FAILED RAW_VALUE
+  5 Reallocated_Sector_Ct   0x0032   100   100   000    Old_age   Always       -       0
+  9 Power_On_Hours          0x0032   100   100   000    Old_age   Always       -       26400
+ 12 Power_Cycle_Count       0x0032   100   100   000    Old_age   Always       -       19
+194 Temperature_Celsius     0x0022   100   100   000    Old_age   Always       -       31 (Min/Max 18/44)
+233 Media_Wearout_Indicator 0x0032   098   098   000    Old_age   Always       -       0
+241 Host_Writes_32MiB       0x0032   100   100   000    Old_age   Always       -       1048576
+242 Host_Reads_32MiB        0x0032   100   100   000    Old_age   Always       -       524288"
+
+res=$(parse_smartctl_text "sda" "0" "480103981056" "$intel_sata")
+IFS="|" read -r med mod cap ser hlth life tmp poh cyc rb wb def ext <<<"$res"
+[[ "$med" == "SSD" ]] || { echo "FAIL: Intel media=$med"; exit 1; }
+[[ "$hlth" == "PASSED" ]] || { echo "FAIL: Intel health=$hlth"; exit 1; }
+[[ "$life" == "98" ]] || { echo "FAIL: Intel ID233 life=$life (expected 98)"; exit 1; }
+[[ "$poh" == "26400" ]] || { echo "FAIL: Intel POH=$poh"; exit 1; }
+[[ "$tmp" == "31" ]] || { echo "FAIL: Intel temp=$tmp"; exit 1; }
+[[ "$(fmt_dec_bytes "$wb")" == "35.2 TB" ]] || { echo "FAIL: Intel 32MiB write=$(fmt_dec_bytes "$wb")"; exit 1; }
+[[ "$def" == "0" ]] || { echo "FAIL: Intel defects=$def"; exit 1; }
+
+# Enterprise NVMe deep SMART attributes (Available Spare, Warning Temp Time, Unsafe Shutdowns)
+nvme_smart="Model Number:                       SAMSUNG MZQL21T9HCJR-00A07
+Serial Number:                      S64GNE0R901234
+Total NVM Capacity:                 1,920,383,410,176 [1.92 TB]
+SMART overall-health self-assessment test result: PASSED
+SMART/Health Information (NVMe Log 0x02)
+Temperature:                        36 Celsius
+Available Spare:                    97%
+Percentage Used:                    4%
+Data Units Read:                    12,500,000 [6.40 TB]
+Data Units Written:                 25,000,000 [12.8 TB]
+Power Cycles:                       14
+Power On Hours:                     8420
+Unsafe Shutdowns:                   3
+Media and Data Integrity Errors:    0
+Warning  Comp. Temp. Time:          12"
+
+res_nv=$(parse_smartctl_text "nvme0n1" "0" "1920383410176" "$nvme_smart")
+IFS="|" read -r med _ _ _ hlth life tmp poh _ _ _ def ext <<<"$res_nv"
+[[ "$med" == "NVMe" && "$hlth" == "PASSED" && "$life" == "96" && "$tmp" == "36" && "$poh" == "8420" && "$def" == "0" ]] || {
+    echo "FAIL: NVMe parse=$res_nv"; exit 1;
+}
+[[ "$ext" == *"Spare:97%"* && "$ext" == *"Hot:12m"* && "$ext" == *"Unsafe:3"* ]] || {
+    echo "FAIL: NVMe extra=$ext"; exit 1;
+}
+'
+
+echo "[7/8] Unit-testing NextTrace China 3-ISP Return Route Classifier..."
+bash -c '
+set -euo pipefail
+TMP_LIB=$(mktemp)
+sed "\$d" "'"$TARGET"'" >"$TMP_LIB"
+# shellcheck disable=SC1090
+source "$TMP_LIB"
+trap "cleanup_all; rm -f \"$TMP_LIB\"" EXIT
+
+LANG_CODE="cn"
+gia_hops="1|10.0.0.1||0.4||||||
+2|2914_ip||1.5|2914|US||||NTT
+3|59.43.182.1||135.2|4809|CN||上海|中国电信CN2|Chinatelecom
+4|101.95.1.1||138.8|4812|CN||上海|中国电信|Chinatelecom"
+IFS="|" read -r tier badge ms path <<<"$(classify_cn_return_route CT <<<"$gia_hops")"
+[[ "$tier" == "gia" && "$badge" == "CN2 GIA" ]] || { echo "FAIL: GIA classify: $tier / $badge"; exit 1; }
+[[ "$path" == "NTT->CN2->CT" ]] || { echo "FAIL: GIA path: $path"; exit 1; }
+
+cuii_hops="1|10.0.0.1||0.3||||||
+2|218.105.2.1||142.0|9929|CN||上海|中国联通9929|"
+IFS="|" read -r tier badge _ _ <<<"$(classify_cn_return_route CU <<<"$cuii_hops")"
+[[ "$tier" == "gia" && "$badge" == "CUII 9929" ]] || { echo "FAIL: 9929 classify: $tier / $badge"; exit 1; }
+
+cmin2_hops="1|10.0.0.1||0.3||||||
+2|223.118.10.1||148.0|58807|CN||广东|中国移动CMIN2|"
+IFS="|" read -r tier badge _ _ <<<"$(classify_cn_return_route CM <<<"$cmin2_hops")"
+[[ "$tier" == "gia" && "$badge" == "CMIN2" ]] || { echo "FAIL: CMIN2 classify: $tier / $badge"; exit 1; }
+
+# Regression guard for mawk & OVH 223.118.18.0/24 (AS58453 CMI peering, NOT AS58807 CMIN2!)
+cmi_hops="1|5.196.83.253||0.6|16276|FR||||OVH
+2|223.118.18.166||25.6|58453|HK||香港|cmi.chinamobile.com|China Mobile International
+3|223.120.15.198||199.1|58453|CN||北京|中国移动CMI|China Mobile International
+4|221.183.1.1||201.4|9808|CN||上海|中国移动|China Mobile
+5|117.185.1.1||204.6|24400|CN||上海|上海移动|Shanghai Mobile"
+IFS="|" read -r tier badge ms path <<<"$(classify_cn_return_route CM <<<"$cmi_hops")"
+[[ "$tier" == "std" && "$badge" == "CMI 骨干" ]] || { echo "FAIL: OVH 223.118 AS58453 CMI classify: $tier / $badge"; exit 1; }
+[[ "$path" == "OVH->CMI->CMNET->CMCC" ]] || { echo "FAIL: CMI path: $path"; exit 1; }
+'
+
+echo "[8/8] Verifying strict <= 72-column layout across HW, IP & NET cards (CN & EN)..."
+bash -c '
+set -euo pipefail
+TMP_LIB=$(mktemp)
+sed "\$d" "'"$TARGET"'" >"$TMP_LIB"
+# shellcheck disable=SC1090
+source "$TMP_LIB"
+trap "cleanup_all; rm -f \"$TMP_LIB\"" EXIT
+
+for lc in cn en; do
+    LANG_CODE="$lc"
+    init_lang
+    sample=$(
+        printf "%72s\n" "" | tr " " "#"
+        center_line_72 "${Font_B}${L[hw_head_title]}${Font_Suffix}"
+        center_line_72 "${L[head_time]}  $(mod_ver_tag "$HW_MOD_VERSION")"
+        printf "%72s\n" "" | tr " " "#"
+        if [[ "$lc" == "cn" ]]; then
+            printf "${Font_Cyan}性能档位：      ${Font_White}${Font_B}${Back_Red}      入门      ${Back_Yellow}      主流      ${Back_Green}      旗舰      ${Font_Suffix}\n"
+        else
+            printf "${Font_Cyan}Tier Scale:     ${Font_White}${Font_B}${Back_Red}     Entry      ${Back_Yellow}   Mainstream   ${Back_Green}    Flagship    ${Font_Suffix}\n"
+        fi
+        render_perf_bar "单核得分：" "1377" 900 1600 2600 "${Font_Yellow}${Font_B}优良${Font_Suffix}"
+        render_perf_bar "多核得分：" "14200" 3000 10000 24000 "${Font_Green}${Font_B}高算力${Font_Suffix}"
+        render_score_bar "Scamalytics" "100" 100 20 60 100 13 "${L[r_vhigh]}"
+        printf "%s%s%s%s%s\n" \
+            "$(pad_cols_right "4K 混合并发 (QD16)" 20)" \
+            "$(pad_cols_left "184.2 MB/s" 13)" \
+            "$(pad_cols_left "78.9 MB/s" 13)" \
+            "$(pad_cols_left "67.3k" 13)" \
+            "$(pad_cols_left "235us" 13)"
+        printf "%s%s%s%s%s\n" \
+            "$(pad_cols_right "德国 · 法兰克福" 20)" \
+            "$(pad_cols_left "199 Mbps" 13)" \
+            "$(pad_cols_left "198 Mbps" 13)" \
+            "$(pad_cols_left "0.04ms" 13)" \
+            "$(pad_cols_left "0.0%/0.2%" 13)"
+        printf "%s%s%s%s%s%s\n" \
+            "$(pad_cols_right "荷兰 · 阿姆斯特丹" 20)" \
+            "$(pad_cols_right "单线程" 8)" \
+            "$(pad_cols_left "9.42 Gbps" 13)" \
+            "$(pad_cols_left "9.38 Gbps" 13)" \
+            "$(pad_cols_left "7ms" 9)" \
+            "$(pad_cols_left "0" 9)"
+    )
+    while IFS= read -r ln; do
+        w=$(display_width "$ln")
+        if ((w > 72)); then
+            echo "FAIL [$lc]: line width $w > 72: $(clean_ansi "$ln")" >&2
+            exit 1
+        fi
+    done <<<"$sample"
+done
+
+# Verify :::: tabs / ::: tab-item Markdown output with plain ![](https://...) images
+TMP_MD=$(mktemp)
+LANG_CODE="cn"
+HW_IMG_URL="https://example.com/hw.png"
+IP4_IMG_URL="https://example.com/v4.png"
+IP6_IMG_URL="https://example.com/v6.png"
+NET_IMG_URL="https://example.com/net.png"
+assemble_unified_markdown "$TMP_MD"
+grep -q "^:::: tabs$" "$TMP_MD" || { echo "FAIL: missing :::: tabs"; rm -f "$TMP_MD"; exit 1; }
+grep -q "^::: tab-item 硬件基准$" "$TMP_MD" || { echo "FAIL: missing ::: tab-item 硬件基准"; rm -f "$TMP_MD"; exit 1; }
+grep -Fq "![](https://example.com/hw.png)" "$TMP_MD" || { echo "FAIL: image must be plain ![](url)"; rm -f "$TMP_MD"; exit 1; }
+grep -q "^::::$" "$TMP_MD" || { echo "FAIL: missing closing ::::"; rm -f "$TMP_MD"; exit 1; }
+
+# Verify local history log append (./sdp_history.md) & --no-log suppression in isolated temp dir
+TMP_HIST_DIR=$(mktemp -d)
+(
+    cd "$TMP_HIST_DIR"
+    SAVE_LOCAL_LOG=1
+    RUN_MOD_HW=1; RUN_MOD_IP=1; RUN_MOD_NET=1
+    TIME_HW_S=88; TIME_IP_S=16; TIME_NET_S=59; TIME_TOTAL_S=164
+    PASTE_VIEW_URL="https://pastes.dev/TEST12345"
+    PASTE_RAW_URL="https://api.pastes.dev/TEST12345"
+    append_local_history_record "$TMP_MD"
+    [[ -f "$TMP_HIST_DIR/sdp_history.md" ]] || { echo "FAIL: sdp_history.md not created"; exit 1; }
+    grep -Fq "硬件 88s · IP 16s · 网络 59s · 总计 2分44秒" "$TMP_HIST_DIR/sdp_history.md" || { echo "FAIL: elapsed summary missing in sdp_history.md"; exit 1; }
+    grep -Fq "https://pastes.dev/TEST12345" "$TMP_HIST_DIR/sdp_history.md" || { echo "FAIL: paste link missing in sdp_history.md"; exit 1; }
+    grep -Fq ":::: tabs" "$TMP_HIST_DIR/sdp_history.md" || { echo "FAIL: tabs block missing in sdp_history.md"; exit 1; }
+)
+rm -rf "$TMP_HIST_DIR" "$TMP_MD"
+
+# Verify ephemeral dig shim (when dnsutils is missing) & /sys/block fallback (when lsblk is missing)
+init_ephemeral_workspace
+[[ -d "$WORK_ROOT" && -d "$BIN_ROOT" ]] || { echo "FAIL: init_ephemeral_workspace"; exit 1; }
+PY_BIN=$(command -v python3)
+CHMOD_BIN=$(command -v chmod)
+CAT_BIN=$(command -v cat)
+ln -sf "$PY_BIN" "$BIN_ROOT/python3"
+ln -sf "$CHMOD_BIN" "$BIN_ROOT/chmod"
+ln -sf "$CAT_BIN" "$BIN_ROOT/cat"
+OLD_PATH="$PATH"
+PATH="$BIN_ROOT"
+hash -r
+install_ephemeral_dig_shim
+[[ -x "$BIN_ROOT/dig" ]] || { echo "FAIL: dig shim was not created"; exit 1; }
+"$PY_BIN" -B -c "import ast, sys; ast.parse(open(sys.argv[1], encoding=\"utf-8\").read())" "$BIN_ROOT/dig"
+PATH="$OLD_PATH"
+hash -r
+_list_kernel_disks >/dev/null
+cleanup_all
+[[ ! -e "$WORK_ROOT" ]] || { echo "FAIL: cleanup_all left WORK_ROOT behind"; exit 1; }
+'
+
+echo "All 8 smoke & unit test suites passed!"

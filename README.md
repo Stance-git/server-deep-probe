@@ -2,14 +2,14 @@
 
 简体中文 | [English](README_EN.md)
 
-一款无广告、高并发、零宿主机残留的 Linux 独立服务器与 VPS 综合评测脚本，集成**硬件与独服深度遥测（SMART / 内存缓存 / FIO / Geekbench 5）**、**双栈 IP 质量与流媒体/AI/邮局核验**、**中国大陆三网双栈 TCP 延迟 / NextTrace 回程路由与全球 TCP/UDP 吞吐测速**三大独立版本模块，自动渲染无损暗色卡片 PNG 并生成 `:::: tabs` 横向标签页 Markdown 分享链接。
+一款无广告、高并发、零宿主机残留的 Linux 独立服务器与 VPS 综合评测脚本，集成**硬件与独服深度遥测（SMART / 内存缓存 / FIO / Geekbench 5）**、**双栈 IP 质量与流媒体/AI/邮局核验**、**中国大陆三网双栈 TCP 延迟 / NextTrace 回程路由与全球 TCP/UDP 吞吐测速**三大模块，自动渲染无损暗色卡片 PNG 并生成 `:::: tabs` 横向标签页 Markdown 分享链接。
 
 ## 核心特性
 
-- **真假独服核验 & 独服深度遥测（`hw`）**：结合 CPUID、DMI、PCI 总线与块设备特征区分真实物理独服与伪装虚拟机；检测内核时钟源、CPU 漏洞缓解、VPS 待机/满载 Steal `%st`、`cgroup` 限流次数与高精度 vCPU 调度唤醒抖动（`P50/P99 µs`）。在独立服务器上自动采集主板/BIOS、IPMI/BMC 电源冗余/风扇/进风温度（自动剥离 BMC USB 虚拟网口且不泄露带外 IP）、物理网卡硬件上限 vs 实际协商速率/接口介质/PCIe 带宽/驱动队列/错包闪断/SFP+ 光模块收发光功率（`ethtool -m`）、内存通道数/降频与 ECC `CE/UE` 计数、压测前后 CPU 温度与 RAPL 封装满载功耗（`W`）。
+- **真假独服核验 & 独服深度遥测（`hw`）**：结合 CPUID、DMI、PCI 总线与块设备特征区分真实物理独服与伪装虚拟机；自动识别处理器芯片本身的原生物理核与线程规格（对比 VPS 实际分配 `vCPU` 或独服开启核数）；检测内核时钟源、CPU 漏洞缓解、VPS 待机/满载 Steal `%st`、`cgroup` 限流次数与高精度 vCPU 调度唤醒抖动（`P50/P99 µs`）。在独立服务器上自动采集主板/BIOS、IPMI/BMC 电源冗余/风扇/进风温度（自动剥离 BMC USB 虚拟网口且不泄露带外 IP）、物理网卡硬件上限 vs 实际协商速率/接口介质/PCIe 带宽/驱动队列/错包闪断/SFP+ 光模块收发光功率（`ethtool -m`）、内存通道数/降频与 ECC `CE/UE` 计数、压测前后 CPU 温度与 RAPL 封装满载功耗（`W`）。
 - **企业级硬盘 SMART、四级缓存与 FIO / GB5 基准（`hw`）**：识别 `mdadm` / ZFS 阵列正常与降级告警（`[U_]`），穿透 NVMe/SATA/SAS 与阵列卡（`MegaRAID`、`HP SmartArray`），自动唤醒默认关闭 SMART 的独服盘，提取剩余寿命（兼容 Intel `ID 233`）、温度、通电时长、累计读写量、坏道及企业级 NVMe 备用余量/过热时长/硬断电计数；内置免依赖微内核实测内存读写拷贝带宽与 `L1 -> L2 -> L3 -> DRAM` 延迟阶梯；FIO 覆盖 `4K QD1` 单线程读写、`4K QD16` 7:3 混合并发与 `1M QD8` 顺序读写并识别突发限速（Burst QoS）；Geekbench 5 通过 `.csv` + HTML 双通道提取跑分与多核扩展倍率，支持低内存（`< 1.37 GiB`）自动挂载真实磁盘临时 Swap 防 OOM。
 - **双栈 IP 质量、流媒体/AI 与邮局信誉（`ip`）**：双栈 `IPv4 + IPv6` 并发执行，直连五大 RIR RDAP/WHOIS 与 BGP 路由历史识别网段租赁、原生/广播与双 ISP 家宽属性，聚合 9 大风控数据库交叉评分与风险因子、Google/Meta 实时服务端定位、7 项跨国流媒体 + 5 项 AI 服务 + 10 大分区流媒体智能检测，以及 10 大主流邮局 25 端口 ESMTP 握手、FCrDNS 与 36 家并发 DNSBL。
-- **三网双栈延迟、NextTrace 九路回程 & TCP/UDP 测速（`net`）**：实测双栈无分片路径 MTU（PMTU 黑洞探测）、国际 9 节点及北上广三网双栈 TCP 延迟（10 次探测）；并发追踪北京/上海/广州 × 电信/联通/移动 9 条回程路由（识别 `CN2 GIA`、`CN2 GT`、`CTGNet`、`CUII 9929`、`CUG 10099`、`CMIN2`、`163`、`4837`、`CMI` 等）；自动选取 1 个就近节点跑 8 线程探明带宽上限、其余全球节点跑严格单线程（`iperf3 -P 1`）并输出 TCP 重传数；内置零依赖 RFC 5780 STUN NAT 类型识别、双栈 `QUIC/443` + `STUN/3478` + `DNS/53` 握手及跨洲 4 节点 `200 Mbps` 双向定量 UDP 流测试（实达吞吐、抖动与丢包率）。
+- **三网双栈延迟、NextTrace 九路回程 & 双栈峰值/全球随机分流测速（`net`）**：实测双栈无分片路径 MTU（PMTU 黑洞探测）、国际 9 节点及北上广三网双栈 TCP 延迟（10 次探测）；并发追踪北京/上海/广州 × 电信/联通/移动 9 条回程路由（识别 `CN2 GIA`、`CN2 GT`、`CTGNet`、`CUII 9929`、`CUG 10099`、`CMIN2`、`163`、`4837`、`CMI` 等）；内置全球 20+ 城 `10G~200G` 多服务商随机分流池（节点实时标注 `10G`/`40G`/`100G`/`200G` 端口速率），自动选取 **IPv4 与 IPv6 就近节点分别运行 8 线程测速**探明双栈口子上限，其余全球代表节点随机洗牌执行**单线程（`iperf3 -P 1`）测速**并输出 TCP 重传数；内置零依赖 RFC 5780 STUN NAT 类型识别、双栈 `QUIC/443` + `STUN/3478` + `DNS/53` 握手及跨洲 4 节点 `200 Mbps` 双向定量 UDP 流测试（实达吞吐、抖动与丢包率）。
 - **无损暗色卡片 PNG、`:::: tabs` 分享 & 零残留自愈环境**：按模块生成独立高清无损 PNG（[wsrv.nl](https://wsrv.nl/) 渲染，[Freeimage.host](https://freeimage.host/) / [BeeIMG](https://beeimg.com/) / [pomf2.lain.la](https://pomf2.lain.la/) 容灾），汇总封装为纯图片 `:::: tabs` 横向标签页上传至 [pastes.dev](https://pastes.dev/)（[dpaste.org](https://dpaste.org/) / [paste.rs](https://paste.rs/) 容灾），并在当前目录追加测试记录 `./sdp_history.md`。外部静态组件统一托管于本仓库 Releases（`deps-v1`）运行时内存级加载；极简缺依赖系统自动补齐并在结束（含 `Ctrl+C` 中断）时按包快照差集 100% 卸载回滚，除 `./sdp_history.md` 外零残留。
 
 ## 快速开始
@@ -54,9 +54,9 @@ git clone https://github.com/Stance-git/server-deep-probe.git && cd server-deep-
 | `--gist` | 额外上传一份私密 Markdown 至 GitHub Secret Gist（需环境变量 `GITHUB_TOKEN`） |
 | `-l <cn\|en>` / `-E` | 报告语言：默认 `cn`（CST 时间），`-l en` 或 `-E` 切换英文（UTC 时间） |
 | `-o <filepath>` | 导出本地报告（不覆盖已有文件），支持 `.md` / `.json` / `.ansi` / `.svg` / `.txt` |
-| `-j` | 输出完整结构化 JSON 至 `stdout`（含各模块独立版本号、分模块耗时与图片/分享链接） |
+| `-j` | 输出完整结构化 JSON 至 `stdout`（含分模块耗时与图片/分享链接） |
 | `-n` / `-y` / `--keep-deps` | 跳过依赖检查 / 显式允许自动补齐依赖 / 结束时保留临时安装的系统基础包 |
-| `-V`, `--version` | 显示框架与三大模块的独立版本号 |
+| `-V`, `--version` | 显示版本信息 |
 | `-h`, `--help` | 显示帮助信息 |
 
 ## 使用示例
@@ -84,33 +84,17 @@ git clone https://github.com/Stance-git/server-deep-probe.git && cd server-deep-
 # 英文报告 + 不写当前目录历史记录
 ./sdp.sh -E --no-log
 
-# 查看各模块独立版本号
-./sdp.sh -V
-
 # 导出本地 JSON 或通过 jq 提取核心指标
 ./sdp.sh -I -P --no-log -o report.json
-./sdp.sh -M hw -G -I -P --no-log -j | jq '{versions: .head.moduleVersions, elapsed: .head.elapsedSeconds, cpu: .hardware.cpu}'
+./sdp.sh -M hw -G -I -P --no-log -j | jq '{elapsed: .head.elapsedSeconds, cpu: .hardware.cpu}'
 ```
-
-## 独立模块版本规范
-
-为避免修改单一模块时牵连其他模块版本号，项目采用**框架 + 三大模块独立版本号**机制（构建脚本 `build.sh` 会自动提取校验，每张报告卡片顶部及 JSON 均独立标注对应模块版本）：
-
-| 版本变量 | 所属源码模块 | 职责范围 |
-| --- | --- | --- |
-| `CORE_VERSION` | `src/00_header.sh`（及 `10_ui_svg.sh` / `20_runtime_bins.sh` / `90_share_main.sh`） | CLI 参数、依赖自举回滚、矢量 SVG/PNG 渲染与 `:::: tabs` 分享组装 |
-| `HW_MOD_VERSION` | `src/30_mod_hw.sh` | 硬件/虚拟化核验、独服 DMI/IPMI/网卡/SMART、DRAM 缓存延迟、FIO 与 Geekbench 5 |
-| `IP_MOD_VERSION` | `src/40_mod_ip.sh` | 双栈 RIR/BGP、9 大风控库、Google/Meta 定位、流媒体/AI 解锁与 25 端口/DNSBL |
-| `NET_MOD_VERSION` | `src/50_mod_net.sh` | 路径 MTU、全球/三网双栈 TCP 延迟、NextTrace 九路回程、全球 TCP 与 `200Mbps` UDP 测速 |
-
-> 维护约定：仅修改某一模块（如调整流媒体规则或新增测速节点）时，只更新对应模块文件顶部的 `*_MOD_VERSION`，其余模块版本号保持不变。
 
 ## 检测与测速节点覆盖
 
 ### 1. 网络延迟、回程与吞吐节点（`net`）
 - **中国大陆三网双栈 TCP 延迟 & NextTrace 九路回程**：北京 / 上海 / 广州 × 中国电信 / 中国联通 / 中国移动（各 10 次 TCP 握手探测 + 九路回程自治系统定级）。
-- **国际 TCP 测速节点（1 个就近 8 线程 + 其余全球单线程）**：德国法兰克福、荷兰阿姆斯特丹、美国纽约、美国洛杉矶、日本东京、中国香港、新加坡、印度浦那、澳大利亚悉尼。
-- **跨洲 `200 Mbps` 双向 UDP 流测试节点**：德国法兰克福、美国阿什本、美国洛杉矶、乌兹别克塔什干（配合 RFC 5780 STUN NAT 类型与双栈 `QUIC/443`、`STUN/3478`、`DNS/53` 连通性探测）。
+- **国际 TCP 测速节点池（双栈就近 `IPv4 8T` + `IPv6 8T` + 全球多服务商随机洗牌单线程）**：覆盖德国法兰克福、荷兰阿姆斯特丹（`10G~100G`）、英国伦敦、法国巴黎（`40G~100G`）、奥地利维也纳（`200G`）、瑞士苏黎世（`20G~100G`）、美国纽约/阿什本/亚特兰大/芝加哥/达拉斯/堪萨斯城（`200G`）/洛杉矶/旧金山/西雅图/凤凰城、日本东京、中国香港、中国台湾、新加坡、印度浦那、澳大利亚悉尼等 `10G~200G` 多端口节点，每次运行自动随机打散同区候选节点与端口防止并发拥塞。
+- **跨洲 `200 Mbps` 双向 UDP 流测试节点**：德国法兰克福、美国阿什本、美国洛杉矶、乌兹别克塔什干（同区多源随机分流，配合 RFC 5780 STUN NAT 类型与双栈 `QUIC/443`、`STUN/3478`、`DNS/53` 连通性探测）。
 
 ### 2. 流媒体与 AI 服务覆盖（`ip`）
 - **跨国流媒体与社交**：TikTok、Disney+、Netflix、YouTube Premium、Amazon Prime Video、Spotify、Reddit

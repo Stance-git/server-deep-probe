@@ -105,17 +105,22 @@ probe_host_latency() {
     probe_tcp_latency_stack "$fam" "$host" "$tcp_port" "$count"
 }
 
-# Fast 1.4s TCP port reachability & handshake RTT check (returns RTT ms or empty if unreachable)
+# Fast 1.4s TCP port reachability & pure SYN/SYN-ACK handshake RTT check (excludes DNS lookup latency)
 probe_tcp_port_ms() {
     local host="$1" port="$2" fam="${3:-4}"
     local url_h="$host"
     [[ "$host" == *:* && "$host" != \[* ]] && url_h="[${host}]"
-    local t_conn http_rc=0
-    t_conn=$(LC_ALL=C curl_q ${USE_NIC:+--interface "$USE_NIC"} -"${fam}" -o /dev/null -s \
-        --connect-timeout 1.4 --max-time 1.7 -w '%{time_connect}' "http://${url_h}:${port}" 2>/dev/null) || http_rc=$?
+    local t_out t_dns="0" t_conn="0" http_rc=0
+    t_out=$(LC_ALL=C curl_q ${USE_NIC:+--interface "$USE_NIC"} -"${fam}" -o /dev/null -s \
+        --connect-timeout 1.4 --max-time 1.7 -w '%{time_namelookup} %{time_connect}' "http://${url_h}:${port}" 2>/dev/null) || http_rc=$?
+    IFS=' ' read -r t_dns t_conn <<<"$t_out"
     if [[ "$http_rc" -ne 6 && "$http_rc" -ne 7 ]] && \
-       awk -v c="${t_conn:-0}" 'BEGIN { exit !(c + 0 > 0.00005) }'; then
-        awk -v c="$t_conn" 'BEGIN { printf "%.1f", c * 1000.0 }'
+       awk -v d="${t_dns:-0}" -v c="${t_conn:-0}" 'BEGIN { exit !(c + 0 > 0.00005 && (c - d) >= -0.001) }'; then
+        awk -v d="${t_dns:-0}" -v c="${t_conn:-0}" 'BEGIN {
+            rtt = (c - d) * 1000.0
+            if (rtt < 0.1) rtt = 0.1
+            printf "%.1f", rtt
+        }'
         return 0
     fi
     return 1
@@ -439,12 +444,50 @@ run_iperf3_single_endpoint() {
     return 0
 }
 
+# Pure-Bash Fisher-Yates shuffler for semicolon-delimited endpoint lists (spreads load across providers)
+shuffle_endpoints_spec() {
+    local spec="$1"
+    local -a raw_arr=() arr=()
+    IFS=';' read -r -a raw_arr <<<"$spec"
+    local item
+    for item in "${raw_arr[@]}"; do
+        [[ -n "$item" ]] && arr+=("$item")
+    done
+    local n=${#arr[@]} i j tmp
+    for ((i = n - 1; i > 0; i--)); do
+        j=$((RANDOM % (i + 1)))
+        tmp="${arr[i]}"
+        arr[i]="${arr[j]}"
+        arr[j]="$tmp"
+    done
+    local out=""
+    for item in "${arr[@]}"; do
+        out+="${out:+;}${item}"
+    done
+    printf '%s' "$out"
+}
+
+# Pure-Bash array shuffler (prints shuffled tokens one per line)
+shuffle_tokens() {
+    local -a arr=("$@")
+    local n=${#arr[@]} i j tmp
+    for ((i = n - 1; i > 0; i--)); do
+        j=$((RANDOM % (i + 1)))
+        tmp="${arr[i]}"
+        arr[i]="${arr[j]}"
+        arr[j]="$tmp"
+    done
+    ((${#arr[@]} > 0)) && printf '%s\n' "${arr[@]}"
+}
+
 run_iperf3_endpoints_chain() {
     local iperf_bin="$1" endpoints_spec="$2" threads="$3" dur="${4:-4}" fam="${5:-4}" known_rtt="${6:-}"
-    local IFS=';' ep h lo hi res ep_idx=0
-    for ep in $endpoints_spec; do
+    local -a eps_arr=()
+    IFS=';' read -r -a eps_arr <<<"$endpoints_spec"
+    local ep h lo hi ep_rate res ep_idx=0
+    for ep in "${eps_arr[@]}"; do
         [[ -z "$ep" ]] && continue
-        IFS=':' read -r h lo hi <<<"$ep"
+        IFS=':' read -r h lo hi ep_rate <<<"$ep"
         [[ -z "$h" || -z "$lo" ]] && continue
         [[ -z "$hi" ]] && hi="$lo"
         local pass_rtt=""
@@ -452,7 +495,7 @@ run_iperf3_endpoints_chain() {
         ((ep_idx++))
         res=$(run_iperf3_single_endpoint "$iperf_bin" "$h" "$lo" "$hi" "$threads" "$dur" "$fam" "$pass_rtt" || true)
         if [[ -n "$res" ]]; then
-            printf '%s\n' "$res"
+            printf '%s|%s\n' "$res" "${ep_rate:-10G}"
             return 0
         fi
     done
@@ -993,10 +1036,12 @@ run_iperf3_udp_single_endpoint() {
 
 run_iperf3_udp_chain() {
     local iperf_bin="$1" endpoints_spec="$2" rate="${3:-200M}" dur="${4:-3}" fam="${5:-4}"
-    local IFS=';' ep h lo hi res partial_res=""
-    for ep in $endpoints_spec; do
+    local -a eps_arr=()
+    IFS=';' read -r -a eps_arr <<<"$endpoints_spec"
+    local ep h lo hi ep_rate res partial_res=""
+    for ep in "${eps_arr[@]}"; do
         [[ -z "$ep" ]] && continue
-        IFS=':' read -r h lo hi <<<"$ep"
+        IFS=':' read -r h lo hi ep_rate <<<"$ep"
         [[ -z "$h" || -z "$lo" ]] && continue
         [[ -z "$hi" ]] && hi="$lo"
         res=$(run_iperf3_udp_single_endpoint "$iperf_bin" "$h" "$lo" "$hi" "$rate" "$dur" "$fam" || true)
@@ -1004,10 +1049,10 @@ run_iperf3_udp_chain() {
             local o_tx=0 o_rx=0
             IFS='|' read -r _ _ _ _ _ o_tx o_rx <<<"$res"
             if [[ "$o_tx" == "1" && "$o_rx" == "1" ]]; then
-                printf '%s\n' "$res"
+                printf '%s|%s\n' "$res" "${ep_rate:-10G}"
                 return 0
             fi
-            [[ -z "$partial_res" ]] && partial_res="$res"
+            [[ -z "$partial_res" ]] && partial_res="${res}|${ep_rate:-10G}"
         fi
     done
     if [[ -n "$partial_res" ]]; then
@@ -1126,74 +1171,111 @@ run_module_network() {
         fi
     fi
 
-    # ---------------- Stage 3: Global Throughput Benchmark (1 Nearest 8T + Remaining Global 1T) ----------------
+    # ---------------- Stage 3: Global Throughput Benchmark (Dual-Stack Nearest 8T + Shuffled Global 1T) ----------------
     local rx0=0 tx0=0 rx1=0 tx1=0
     read -r rx0 tx0 < <(read_netdev_rx_tx)
 
-    local peak_lbl="" peak_up="" peak_dn="" peak_ms="" peak_retr="-"
+    local do_sp4=0 do_sp6=0
+    [[ $HAS_V4 -eq 1 && $CHECK_V4 -eq 1 ]] && do_sp4=1
+    [[ $HAS_V6 -eq 1 && $CHECK_V6 -eq 1 ]] && do_sp6=1
     local sp_fam="4"
-    [[ $HAS_V4 -eq 0 && $HAS_V6 -eq 1 ]] && sp_fam="6"
+    ((do_sp4 == 0 && do_sp6 == 1)) && sp_fam="6"
 
-    if [[ $SKIP_SPEED -eq 0 && ( $HAS_V4 -eq 1 || $HAS_V6 -eq 1 ) ]]; then
+    local peak4_lbl="" peak4_up="" peak4_dn="" peak4_ms="" peak4_retr="-" peak4_key=""
+    local peak6_lbl="" peak6_up="" peak6_dn="" peak6_ms="" peak6_retr="-" peak6_key=""
+
+    if [[ $SKIP_SPEED -eq 0 && ( $do_sp4 -eq 1 || $do_sp6 -eq 1 ) ]]; then
         local iperf_bin="" st_bin=""
         iperf_bin=$(resolve_iperf3_bin 2>/dev/null || true)
         st_bin=$(resolve_speedtest_go_bin 2>/dev/null || true)
 
-        # Global core hubs across Europe (DE Frankfurt, NL Amsterdam 100G), Americas, East/SE Asia, India & Australia
+        # Multi-provider 10G-200G global pool (~45 multi-port servers across 22 hubs; shuffled per run to prevent congestion)
         local -a IPERF_POOL=(
-            "fra|德国 · 法兰克福|DE · Frankfurt|speedtest.fra1.de.leaseweb.net:5201:5210;fra.speedtest.clouvider.net:5200:5209;spd-desrv.hostkey.com:5201:5209"
-            "ams|荷兰 · 阿姆斯特丹|NL · Amsterdam|iperf-ams-nl.eranium.net:5201:5210;speedtest.ams1.nl.leaseweb.net:5201:5210"
-            "nyc|美国 · 纽约|US · New York|nyc.speedtest.clouvider.net:5200:5209;ash.speedtest.clouvider.net:5200:5209"
-            "lax|美国 · 洛杉矶|US · Los Angeles|la.speedtest.clouvider.net:5200:5209;speedtest.sfo12.us.leaseweb.net:5201:5210"
-            "tyo|日本 · 东京|JP · Tokyo|speedtest.tyo11.jp.leaseweb.net:5201:5210"
-            "hkg|中国香港|HK · Hong Kong|speedtest.hkg12.hk.leaseweb.net:5201:5210"
-            "sin|新加坡|SG · Singapore|speedtest.sin1.sg.leaseweb.net:5201:5210"
-            "ind|印度 · 浦那|IN · Pune|69.48.236.198:30001:30009"
-            "syd|澳大利亚 · 悉尼|AU · Sydney|speedtest.syd12.au.leaseweb.net:5201:5210"
+            "fra|德国 · 法兰克福|DE · Frankfurt|speedtest.fra1.de.leaseweb.net:5201:5210:10G;fra.speedtest.clouvider.net:5200:5209:10G;spd-desrv.hostkey.com:5201:5209:10G;speedtest.level66.services:5201:5205:10G"
+            "ams|荷兰 · 阿姆斯特丹|NL · Amsterdam|iperf-ams-nl.eranium.net:5201:5210:100G;speedtest.ams1.nl.leaseweb.net:5201:5210:10G;speedtest.ams2.nl.leaseweb.net:5201:5210:10G;ams.speedtest.clouvider.net:5200:5209:10G;ping-ams1.online.net:5201:5209:10G;spd-nlsrv.hostkey.com:5201:5209:10G;iperf.worldstream.nl:5201:5205:10G"
+            "lon|英国 · 伦敦|UK · London|lon.speedtest.clouvider.net:5200:5209:10G;speedtest.lon12.uk.leaseweb.net:5201:5210:10G;speedtest.lon1.uk.leaseweb.net:5202:5210:10G;iperf.as42831.net:5300:5340:10G;spd-uksrv.hostkey.com:5201:5209:10G"
+            "par|法国 · 巴黎|FR · Paris|iperf3.moji.fr:5200:5240:100G;ping.online.net:5201:5209:100G;iperf.online.net:5201:5209:100G;perf1.moji1.sapi.net:5200:5209:40G;speedtest.milkywan.fr:9200:9240:40G"
+            "vie|奥地利 · 维也纳|AT · Vienna|iperf3-vie-at.alwyzon.net:5201:5210:200G"
+            "zrh|瑞士 · 苏黎世|CH · Zurich|t5.cscs.ch:5201:5203:100G;speedtest.init7.net:5201:5204:20G"
+            "nyc|美国 · 纽约|US · New York|speedtest.nyc1.us.leaseweb.net:5201:5210:10G;nyc.speedtest.clouvider.net:5200:5209:10G;spd-uswb.hostkey.com:5201:5209:10G"
+            "ash|美国 · 阿什本|US · Ashburn|speedtest.wdc2.us.leaseweb.net:5201:5210:10G;ash.speedtest.clouvider.net:5200:5209:10G"
+            "atl|美国 · 亚特兰大|US · Atlanta|atl.speedtest.clouvider.net:5200:5209:10G;speedtest.mia11.us.leaseweb.net:5201:5210:10G"
+            "dal|美国 · 达拉斯|US · Dallas|speedtest.dal13.us.leaseweb.net:5201:5210:10G;dal.speedtest.clouvider.net:5200:5209:10G"
+            "chi|美国 · 芝加哥|US · Chicago|speedtest.chi11.us.leaseweb.net:5201:5210:10G"
+            "mci|美国 · 堪萨斯城|US · Kansas City|speedtest.nocix.net:5201:5205:200G"
+            "lax|美国 · 洛杉矶|US · Los Angeles|speedtest.lax12.us.leaseweb.net:5201:5210:10G;la.speedtest.clouvider.net:5200:5209:10G"
+            "sfo|美国 · 旧金山|US · San Francisco|speedtest.sfo12.us.leaseweb.net:5201:5210:10G;148.230.59.38:30002:30009:10G"
+            "sea|美国 · 西雅图|US · Seattle|speedtest.sea11.us.leaseweb.net:5201:5210:10G"
+            "phx|美国 · 凤凰城|US · Phoenix|phx.speedtest.clouvider.net:5200:5209:10G;speedtest.phx1.us.leaseweb.net:5201:5210:10G"
+            "tyo|日本 · 东京|JP · Tokyo|speedtest.tyo11.jp.leaseweb.net:5201:5210:10G"
+            "hkg|中国香港|HK · Hong Kong|speedtest.hkg12.hk.leaseweb.net:5201:5210:10G"
+            "tpe|中国台湾|TW · Taipei|189.25.98.63:30001:30009:10G"
+            "sin|新加坡|SG · Singapore|speedtest.sin1.sg.leaseweb.net:5201:5210:10G;176.23.128.102:30002:30009:10G"
+            "ind|印度 · 浦那|IN · Pune|69.48.236.198:30001:30009:10G"
+            "syd|澳大利亚 · 悉尼|AU · Sydney|speedtest.syd12.au.leaseweb.net:5201:5210:10G"
         )
 
-        # Pre-rank all global nodes by TCP RTT concurrently to select the true nearest node for 8T peak
+        # Shuffle providers inside every hub & pre-rank concurrently across IPv4 and IPv6
         start_spinner "$tag_lbl" "${L[prog_net_pk]}" 60
-        local p_ent p_key p_cn p_en p_eps
+        _prerank_hub_family() {
+            local fam="$1" key="$2" cn_n="$3" en_n="$4" shuf_eps="$5" out_f="$6"
+            local -a eps_arr=()
+            IFS=';' read -r -a eps_arr <<<"$shuf_eps"
+            local ep eh elo ehi rtt="" ok_ep="" rest_eps=""
+            for ep in "${eps_arr[@]}"; do
+                [[ -z "$ep" ]] && continue
+                if [[ -z "$ok_ep" ]]; then
+                    IFS=':' read -r eh elo ehi _ <<<"$ep"
+                    rtt=$(probe_tcp_port_ms "$eh" "$elo" "$fam" || probe_tcp_port_ms "$eh" "${ehi:-$elo}" "$fam" || true)
+                    if [[ -n "$rtt" ]]; then
+                        ok_ep="$ep"
+                    else
+                        rest_eps+="${rest_eps:+;}${ep}"
+                    fi
+                else
+                    rest_eps+="${rest_eps:+;}${ep}"
+                fi
+            done
+            if [[ -n "$rtt" && -n "$ok_ep" ]]; then
+                local ordered="${ok_ep}${rest_eps:+;$rest_eps}"
+                printf '%08.1f|%s|%s|%s|%s\n' "$rtt" "$key" "$cn_n" "$en_n" "$ordered" >"$out_f"
+            fi
+        }
+
+        local p_ent p_key p_cn p_en p_eps p_shuf
         for p_ent in "${IPERF_POOL[@]}"; do
             [[ -z "$p_ent" ]] && continue
             IFS='|' read -r p_key p_cn p_en p_eps <<<"$p_ent"
-            (
-                local IFS=';' ep eh elo ehi rtt=""
-                for ep in $p_eps; do
-                    IFS=':' read -r eh elo ehi <<<"$ep"
-                    rtt=$(probe_tcp_port_ms "$eh" "$elo" "$sp_fam" || probe_tcp_port_ms "$eh" "${ehi:-$elo}" "$sp_fam" || true)
-                    [[ -n "$rtt" ]] && break
-                done
-                [[ -n "$rtt" ]] && printf '%08.1f|%s|%s|%s|%s\n' "$rtt" "$p_key" "$p_cn" "$p_en" "$p_eps" >"$dir/ip_rtt_${p_key}"
-            ) &
+            p_shuf=$(shuffle_endpoints_spec "$p_eps")
+            ((do_sp4 == 1)) && _prerank_hub_family 4 "$p_key" "$p_cn" "$p_en" "$p_shuf" "$dir/ip4_rtt_${p_key}" &
+            ((do_sp6 == 1)) && _prerank_hub_family 6 "$p_key" "$p_cn" "$p_en" "$p_shuf" "$dir/ip6_rtt_${p_key}" &
         done
         wait
 
-        local ranked_pool="$dir/iperf_ranked.list"
-        LC_ALL=C sort -t'|' -k1,1n "$dir"/ip_rtt_* >"$ranked_pool" 2>/dev/null || true
+        local ranked4="$dir/iperf4_ranked.list" ranked6="$dir/iperf6_ranked.list"
+        ((do_sp4 == 1)) && { LC_ALL=C sort -t'|' -k1,1n "$dir"/ip4_rtt_* >"$ranked4" 2>/dev/null || true; }
+        ((do_sp6 == 1)) && { LC_ALL=C sort -t'|' -k1,1n "$dir"/ip6_rtt_* >"$ranked6" 2>/dev/null || true; }
 
-        # Step A: 1 Nearest Node Multi-Thread (8T) Bandwidth Benchmark
-        local peak_key=""
-        if [[ -n "$iperf_bin" && -s "$ranked_pool" ]]; then
-            local r_raw_rtt r_rtt r_key r_cn r_en r_eps pk_res
+        # Step A1: Nearest IPv4 Node Multi-Thread (IPv4 8T)
+        if ((do_sp4 == 1)) && [[ -n "$iperf_bin" && -s "$ranked4" ]]; then
+            local r_raw_rtt r_rtt r_key r_cn r_en r_eps pk_res pk_rate=""
             while IFS='|' read -r r_raw_rtt r_key r_cn r_en r_eps; do
                 [[ -z "$r_eps" ]] && continue
                 r_rtt=$(awk -v r="${r_raw_rtt:-0}" 'BEGIN { if (r + 0 > 0) printf "%.1f", r + 0 }')
-                pk_res=$(run_iperf3_endpoints_chain "$iperf_bin" "$r_eps" 8 4 "$sp_fam" "$r_rtt" || true)
+                pk_res=$(run_iperf3_endpoints_chain "$iperf_bin" "$r_eps" 8 4 4 "$r_rtt" || true)
                 if [[ -n "$pk_res" ]]; then
-                    IFS='|' read -r peak_up peak_dn peak_ms peak_retr _ <<<"$pk_res"
-                    peak_key="$r_key"
-                    ((cn)) && peak_lbl="$r_cn" || peak_lbl="$r_en"
+                    IFS='|' read -r peak4_up peak4_dn peak4_ms peak4_retr _ pk_rate <<<"$pk_res"
+                    peak4_key="$r_key"
+                    ((cn)) && peak4_lbl="${r_cn}${pk_rate:+ $pk_rate}" || peak4_lbl="${r_en}${pk_rate:+ $pk_rate}"
                     break
                 fi
-            done <"$ranked_pool"
+            done <"$ranked4"
         fi
-        if [[ -z "$peak_up" && -n "$st_bin" ]]; then
+        if ((do_sp4 == 1)) && [[ -z "$peak4_up" && -n "$st_bin" ]]; then
             local pk_j
             pk_j=$(HOME="$WORK_ROOT/home" timeout 28 "$st_bin" -t 8 --json --ua="$UA_CHROME" 2>/dev/null | grep -E '^\{.*"servers"' | tail -n 1 || true)
             if [[ -n "$pk_j" ]]; then
-                IFS=$'\t' read -r peak_lbl peak_up peak_dn peak_ms < <(
+                IFS=$'\t' read -r peak4_lbl peak4_up peak4_dn peak4_ms < <(
                     jq -r '.servers[0] | [
                         (.name // "Nearest"),
                         ((.ul_speed // 0) * 8.0 / 1000000.0),
@@ -1201,28 +1283,89 @@ run_module_network() {
                         ((.latency // 0) / 1000000.0)
                     ] | @tsv' <<<"$pk_j" 2>/dev/null
                 )
-                peak_retr="-"
+                peak4_retr="-"
             fi
         fi
 
-        # Step B: All Remaining Global Nodes Strict Single-Thread (-P 1)
+        # Step A2: Nearest IPv6 Node Multi-Thread (IPv6 8T)
+        if ((do_sp6 == 1)) && [[ -n "$iperf_bin" && -s "$ranked6" ]]; then
+            local r_raw_rtt r_rtt r_key r_cn r_en r_eps pk_res pk_rate=""
+            while IFS='|' read -r r_raw_rtt r_key r_cn r_en r_eps; do
+                [[ -z "$r_eps" ]] && continue
+                r_rtt=$(awk -v r="${r_raw_rtt:-0}" 'BEGIN { if (r + 0 > 0) printf "%.1f", r + 0 }')
+                pk_res=$(run_iperf3_endpoints_chain "$iperf_bin" "$r_eps" 8 4 6 "$r_rtt" || true)
+                if [[ -n "$pk_res" ]]; then
+                    IFS='|' read -r peak6_up peak6_dn peak6_ms peak6_retr _ pk_rate <<<"$pk_res"
+                    peak6_key="$r_key"
+                    ((cn)) && peak6_lbl="${r_cn}${pk_rate:+ $pk_rate}" || peak6_lbl="${r_en}${pk_rate:+ $pk_rate}"
+                    break
+                fi
+            done <"$ranked6"
+        fi
+
+        # Step B: Global Representative Hubs Strict Single-Thread (-P 1) with Randomized Regional & Provider Spread
         start_spinner "$tag_lbl" "${L[prog_net_st]}" 78
         : >"$dir/st_global.list"
         local g_cnt=0
-        if [[ -n "$iperf_bin" && -s "$ranked_pool" ]]; then
-            local -a target_keys=("fra" "ams" "nyc" "lax" "tyo" "hkg" "sin" "ind" "syd")
+        local ranked_st="$ranked4"
+        ((sp_fam == 6)) && ranked_st="$ranked6"
+
+        if [[ -n "$iperf_bin" && -s "$ranked_st" ]]; then
+            # Pick randomized offload hubs per region, never repeating hubs already shown in IPv4/IPv6 8T
+            local -a target_keys=()
+            local cand_k eu_added=0
+            for cand_k in "fra" "ams"; do
+                [[ "$cand_k" == "$peak4_key" || "$cand_k" == "$peak6_key" ]] && continue
+                if grep -q "|${cand_k}|" "$ranked_st" 2>/dev/null; then
+                    target_keys+=("$cand_k")
+                    ((eu_added++))
+                fi
+            done
+            local eu_need=$((3 - eu_added))
+            ((eu_need < 1)) && eu_need=1
+            while IFS= read -r cand_k; do
+                [[ "$cand_k" == "$peak4_key" || "$cand_k" == "$peak6_key" ]] && continue
+                if grep -q "|${cand_k}|" "$ranked_st" 2>/dev/null; then
+                    target_keys+=("$cand_k")
+                    ((--eu_need <= 0)) && break
+                fi
+            done < <(shuffle_tokens "lon" "par" "vie" "zrh")
+
+            while IFS= read -r cand_k; do
+                [[ "$cand_k" == "$peak4_key" || "$cand_k" == "$peak6_key" ]] && continue
+                if grep -q "|${cand_k}|" "$ranked_st" 2>/dev/null; then target_keys+=("$cand_k"); break; fi
+            done < <(shuffle_tokens "nyc" "ash" "atl" "dal" "chi" "mci")
+
+            while IFS= read -r cand_k; do
+                [[ "$cand_k" == "$peak4_key" || "$cand_k" == "$peak6_key" ]] && continue
+                if grep -q "|${cand_k}|" "$ranked_st" 2>/dev/null; then target_keys+=("$cand_k"); break; fi
+            done < <(shuffle_tokens "lax" "sfo" "sea" "phx")
+
+            local ap_k ap_skipped=0
+            for ap_k in "tyo" "hkg" "sin" "ind" "syd"; do
+                if [[ "$ap_k" == "$peak4_key" || "$ap_k" == "$peak6_key" ]]; then
+                    ap_skipped=1
+                    continue
+                fi
+                target_keys+=("$ap_k")
+            done
+            if ((ap_skipped == 1)) && [[ "tpe" != "$peak4_key" && "tpe" != "$peak6_key" ]]; then
+                target_keys+=("tpe")
+            fi
+
             local tk line_m r_raw_rtt r_rtt r_cn r_en r_eps st_res
             for tk in "${target_keys[@]}"; do
-                [[ "$tk" == "$peak_key" ]] && continue
-                line_m=$(awk -F'|' -v k="$tk" '$2 == k {print; exit}' "$ranked_pool")
+                [[ "$tk" == "$peak4_key" || "$tk" == "$peak6_key" ]] && continue
+                line_m=$(awk -F'|' -v k="$tk" '$2 == k {print; exit}' "$ranked_st")
                 [[ -z "$line_m" ]] && continue
                 IFS='|' read -r r_raw_rtt _ r_cn r_en r_eps <<<"$line_m"
                 r_rtt=$(awk -v r="${r_raw_rtt:-0}" 'BEGIN { if (r + 0 > 0) printf "%.1f", r + 0 }')
                 st_res=$(run_iperf3_endpoints_chain "$iperf_bin" "$r_eps" 1 3 "$sp_fam" "$r_rtt" || true)
                 if [[ -n "$st_res" ]]; then
-                    local s_up s_dn s_ms s_rt _
-                    IFS='|' read -r s_up s_dn s_ms s_rt _ <<<"$st_res"
-                    printf '%s|%s|%s|%s|%s\n' "$( ((cn)) && echo "$r_cn" || echo "$r_en" )" "$s_up" "$s_dn" "$s_ms" "${s_rt:-0}" >>"$dir/st_global.list"
+                    local s_up s_dn s_ms s_rt _ s_rate="" s_loc=""
+                    IFS='|' read -r s_up s_dn s_ms s_rt _ s_rate <<<"$st_res"
+                    ((cn)) && s_loc="${r_cn}${s_rate:+ $s_rate}" || s_loc="${r_en}${s_rate:+ $s_rate}"
+                    printf '%s|%s|%s|%s|%s\n' "$s_loc" "$s_up" "$s_dn" "$s_ms" "${s_rt:-0}" >>"$dir/st_global.list"
                     ((g_cnt++))
                 fi
             done
@@ -1245,20 +1388,22 @@ run_module_network() {
         udp_iperf_bin=$(resolve_iperf3_bin 2>/dev/null || true)
         if [[ -n "$udp_iperf_bin" && "$(kv_get "$dir/udp_proto.kv" "nat_code")" != "blocked" ]]; then
             local -a UDP_IPERF_POOL=(
-                "fra|德国 · 法兰克福|DE · Frankfurt|speedtest.ip-projects.de:5201:5201;fra.speedtest.clouvider.net:5200:5209;speedtest.level66.services:5201:5205"
-                "ash|美国 · 阿什本|US · Ashburn|ash.speedtest.clouvider.net:5200:5209;atl.speedtest.clouvider.net:5200:5209;dal.speedtest.clouvider.net:5200:5209"
-                "lax|美国 · 洛杉矶|US · Los Angeles|la.speedtest.clouvider.net:5200:5209;dal.speedtest.clouvider.net:5200:5209"
-                "tas|乌兹别克 · 塔什干|UZ · Tashkent|speedtest.uztelecom.uz:5200:5209;speedtest2.uztelecom.uz:5200:5209;spd-tr.hostkey.com:5201:5209"
+                "fra|德国 · 法兰克福|DE · Frankfurt|fra.speedtest.clouvider.net:5200:5209:10G;speedtest.level66.services:5201:5205:10G;speedtest.ip-projects.de:5201:5201:10G"
+                "ash|美国 · 阿什本|US · Ashburn|ash.speedtest.clouvider.net:5200:5209:10G;atl.speedtest.clouvider.net:5200:5209:10G;dal.speedtest.clouvider.net:5200:5209:10G"
+                "lax|美国 · 洛杉矶|US · Los Angeles|la.speedtest.clouvider.net:5200:5209:10G;phx.speedtest.clouvider.net:5200:5209:10G"
+                "tas|乌兹别克 · 塔什干|UZ · Tashkent|speedtest.uztelecom.uz:5200:5209:10G;speedtest2.uztelecom.uz:5200:5209:10G"
             )
-            local u_ent u_cn u_en u_eps u_res udp_ok_cnt=0 udp_fail_streak=0
+            local u_ent u_cn u_en u_eps u_shuf u_res udp_ok_cnt=0 udp_fail_streak=0
             for u_ent in "${UDP_IPERF_POOL[@]}"; do
                 IFS='|' read -r _ u_cn u_en u_eps <<<"$u_ent"
-                u_res=$(run_iperf3_udp_chain "$udp_iperf_bin" "$u_eps" "200M" 3 "$sp_fam" || true)
+                u_shuf=$(shuffle_endpoints_spec "$u_eps")
+                u_res=$(run_iperf3_udp_chain "$udp_iperf_bin" "$u_shuf" "200M" 3 "$sp_fam" || true)
                 if [[ -n "$u_res" ]]; then
-                    local utx urx ujit ul_tx ul_rx uok_tx uok_rx
-                    IFS='|' read -r utx urx ujit ul_tx ul_rx uok_tx uok_rx <<<"$u_res"
+                    local utx urx ujit ul_tx ul_rx uok_tx uok_rx u_rate="" u_loc=""
+                    IFS='|' read -r utx urx ujit ul_tx ul_rx uok_tx uok_rx u_rate <<<"$u_res"
+                    ((cn)) && u_loc="${u_cn}${u_rate:+ $u_rate}" || u_loc="${u_en}${u_rate:+ $u_rate}"
                     printf '%s|%s|%s|%s|%s|%s|%s|%s\n' \
-                        "$( ((cn)) && echo "$u_cn" || echo "$u_en" )" \
+                        "$u_loc" \
                         "$utx" "$urx" "$ujit" "$ul_tx" "$ul_rx" "$uok_tx" "$uok_rx" >>"$dir/udp_stream.list"
                     udp_ok_cnt=$((udp_ok_cnt + 1))
                     udp_fail_streak=0
@@ -1461,29 +1606,29 @@ run_module_network() {
             done
         fi
 
-        # Section 4: Standardized Global Network Speedtest (20 + 8 + 13 + 13 + 9 + 9 = 72 cols)
-        if [[ $SKIP_SPEED -eq 0 && ( $HAS_V4 -eq 1 || $HAS_V6 -eq 1 ) ]]; then
+        # Section 4: Standardized Global Network Speedtest (23 + 8 + 12 + 12 + 8 + 9 = 72 cols)
+        if [[ $SKIP_SPEED -eq 0 && ( -n "$peak4_up" || -n "$peak6_up" || -s "$dir/st_global.list" ) ]]; then
             if ((cn)); then
                 print_section_header "四、国际网络测速"
                 printf "${Font_Cyan}${Font_I}%s%s%s%s%s%s${Font_Suffix}\n" \
-                    "$(pad_cols_right "测试节点" 20)" \
+                    "$(pad_cols_right "测试节点" 23)" \
                     "$(pad_cols_right "模式" 8)" \
-                    "$(pad_cols_left "↑ 发送速度" 13)" \
-                    "$(pad_cols_left "↓ 接收速度" 13)" \
-                    "$(pad_cols_left "延迟" 9)" \
+                    "$(pad_cols_left "↑ 发送速度" 12)" \
+                    "$(pad_cols_left "↓ 接收速度" 12)" \
+                    "$(pad_cols_left "延迟" 8)" \
                     "$(pad_cols_left "重传" 9)"
             else
                 print_section_header "4. Global Network Speedtest"
                 printf "${Font_Cyan}${Font_I}%s%s%s%s%s%s${Font_Suffix}\n" \
-                    "$(pad_cols_right "Location" 20)" \
+                    "$(pad_cols_right "Location" 23)" \
                     "$(pad_cols_right "Mode" 8)" \
-                    "$(pad_cols_left "↑ Send" 13)" \
-                    "$(pad_cols_left "↓ Recv" 13)" \
-                    "$(pad_cols_left "Latency" 9)" \
+                    "$(pad_cols_left "↑ Send" 12)" \
+                    "$(pad_cols_left "↓ Recv" 12)" \
+                    "$(pad_cols_left "Latency" 8)" \
                     "$(pad_cols_left "Retr" 9)"
             fi
 
-            # 1) Nearest Node Multi-Thread (8T) Row
+            # 1) Nearest IPv4 & IPv6 Multi-Thread (8T) Rows
             _fmt_retr_num() {
                 local r="${1:--}"
                 if [[ "$r" =~ ^[0-9]+$ ]]; then
@@ -1496,19 +1641,24 @@ run_module_network() {
                     printf '%s' "$r"
                 fi
             }
-            if [[ -n "$peak_up" ]]; then
-                local pk_loc pk_mode pms_s="${peak_ms}ms"
-                pk_loc=$(wrap_text_cols 19 "$peak_lbl" | head -n 1)
-                ((cn)) && pk_mode="8线程" || pk_mode="Multi"
-                [[ "$peak_ms" =~ ^[0-9]+(\.[0-9]+)?$ ]] && pms_s="$(awk -v m="$peak_ms" 'BEGIN{printf "%.0fms", m}')"
+            _print_peak_row() {
+                local plbl="$1" pmode="$2" pup="$3" pdn="$4" pms="$5" pretr="$6"
+                local pk_loc pms_s="${pms}ms"
+                pk_loc=$(wrap_text_cols 22 "$plbl" | head -n 1)
+                [[ "$pms" == "-" || -z "$pms" ]] && pms_s="-"
+                [[ "$pms" =~ ^[0-9]+(\.[0-9]+)?$ ]] && pms_s="$(awk -v m="$pms" 'BEGIN{printf "%.0fms", m}')"
                 printf "${Font_Yellow}${Font_B}%s%s${Font_Green}%s%s${Font_Suffix}${Font_Green}%s%s${Font_Suffix}\n" \
-                    "$(pad_cols_right "$pk_loc" 20)" \
-                    "$(pad_cols_right "$pk_mode" 8)" \
-                    "$(pad_cols_left "$(fmt_mbps "$peak_up")" 13)" \
-                    "$(pad_cols_left "$(fmt_mbps "$peak_dn")" 13)" \
-                    "$(pad_cols_left "$pms_s" 9)" \
-                    "$(pad_cols_left "$(_fmt_retr_num "${peak_retr:--}")" 9)"
-                print_sub_divider 0
+                    "$(pad_cols_right "$pk_loc" 23)" \
+                    "$(pad_cols_right "$pmode" 8)" \
+                    "$(pad_cols_left "$(fmt_mbps "$pup")" 12)" \
+                    "$(pad_cols_left "$(fmt_mbps "$pdn")" 12)" \
+                    "$(pad_cols_left "$pms_s" 8)" \
+                    "$(pad_cols_left "$(_fmt_retr_num "${pretr:--}")" 9)"
+            }
+            if [[ -n "$peak4_up" || -n "$peak6_up" ]]; then
+                [[ -n "$peak4_up" ]] && _print_peak_row "$peak4_lbl" "IPv4 8T" "$peak4_up" "$peak4_dn" "$peak4_ms" "$peak4_retr"
+                [[ -n "$peak6_up" ]] && _print_peak_row "$peak6_lbl" "IPv6 8T" "$peak6_up" "$peak6_dn" "$peak6_ms" "$peak6_retr"
+                [[ -s "$dir/st_global.list" ]] && print_sub_divider 0
             fi
 
             # 2) Remaining Global Core Hubs Strict Single-Thread (1T) Rows
@@ -1517,18 +1667,18 @@ run_module_network() {
                 ((cn)) && s_mode="单线程" || s_mode="Single"
                 while IFS='|' read -r sn sup sdn sms sret; do
                     [[ -z "$sn" ]] && continue
-                    s_lbl=$(wrap_text_cols 19 "$sn" | head -n 1)
+                    s_lbl=$(wrap_text_cols 22 "$sn" | head -n 1)
                     local ms_d="${sms}ms"
                     [[ "$sms" == "-" ]] && ms_d="-"
                     [[ "$sms" =~ ^[0-9]+(\.[0-9]+)?$ ]] && ms_d="$(awk -v m="$sms" 'BEGIN{printf "%.0fms", m}')"
                     r_col="$Font_Green"
                     [[ "$sret" =~ ^[0-9]+$ ]] && ((sret >= 100)) && r_col="$Font_Yellow"
                     printf "${Font_Cyan}%s${Font_Green}%s%s%s%s${r_col}%s${Font_Suffix}\n" \
-                        "$(pad_cols_right "$s_lbl" 20)" \
+                        "$(pad_cols_right "$s_lbl" 23)" \
                         "$(pad_cols_right "$s_mode" 8)" \
-                        "$(pad_cols_left "$(fmt_mbps "$sup")" 13)" \
-                        "$(pad_cols_left "$(fmt_mbps "$sdn")" 13)" \
-                        "$(pad_cols_left "$ms_d" 9)" \
+                        "$(pad_cols_left "$(fmt_mbps "$sup")" 12)" \
+                        "$(pad_cols_left "$(fmt_mbps "$sdn")" 12)" \
+                        "$(pad_cols_left "$ms_d" 8)" \
                         "$(pad_cols_left "$(_fmt_retr_num "${sret:--}")" 9)"
                 done <"$dir/st_global.list"
             fi
@@ -1636,28 +1786,28 @@ run_module_network() {
             _udp_proto_pill "DNS/53" "${d4_ok:-0}" "${d6_ok:-0}"
             printf "\n"
 
-            # 200Mbps Quantitative UDP Stream Table (20 + 13 + 13 + 13 + 13 = 72 cols)
+            # 200Mbps Quantitative UDP Stream Table (23 + 12 + 12 + 12 + 13 = 72 cols)
             if [[ -s "$dir/udp_stream.list" ]]; then
                 print_sub_divider 0
                 if ((cn)); then
                     printf "${Font_Cyan}${Font_I}%s%s%s%s%s${Font_Suffix}\n" \
-                        "$(pad_cols_right "测试节点" 20)" \
-                        "$(pad_cols_left "↑ 发送实达" 13)" \
-                        "$(pad_cols_left "↓ 接收实达" 13)" \
-                        "$(pad_cols_left "平均抖动" 13)" \
+                        "$(pad_cols_right "测试节点" 23)" \
+                        "$(pad_cols_left "↑ 发送实达" 12)" \
+                        "$(pad_cols_left "↓ 接收实达" 12)" \
+                        "$(pad_cols_left "平均抖动" 12)" \
                         "$(pad_cols_left "丢包率" 13)"
                 else
                     printf "${Font_Cyan}${Font_I}%s%s%s%s%s${Font_Suffix}\n" \
-                        "$(pad_cols_right "Location" 20)" \
-                        "$(pad_cols_left "↑ UDP Send" 13)" \
-                        "$(pad_cols_left "↓ UDP Recv" 13)" \
-                        "$(pad_cols_left "Jitter" 13)" \
+                        "$(pad_cols_right "Location" 23)" \
+                        "$(pad_cols_left "↑ UDP Send" 12)" \
+                        "$(pad_cols_left "↓ UDP Recv" 12)" \
+                        "$(pad_cols_left "Jitter" 12)" \
                         "$(pad_cols_left "Loss (↑/↓)" 13)"
                 fi
                 local un utx urx ujit ul_tx ul_rx uok_tx uok_rx u_lbl tx_d rx_d jit_d loss_d j_col l_col
                 while IFS='|' read -r un utx urx ujit ul_tx ul_rx uok_tx uok_rx; do
                     [[ -z "$un" ]] && continue
-                    u_lbl=$(wrap_text_cols 19 "$un" | head -n 1)
+                    u_lbl=$(wrap_text_cols 22 "$un" | head -n 1)
                     [[ "$uok_tx" == "1" ]] && tx_d="$(fmt_mbps "$utx")" || tx_d="-"
                     [[ "$uok_rx" == "1" ]] && rx_d="$(fmt_mbps "$urx")" || rx_d="-"
                     jit_d="${ujit}ms"
@@ -1680,10 +1830,10 @@ run_module_network() {
                     awk -v a="${ul_tx:-0}" -v b="${ul_rx:-0}" 'BEGIN { m=(a+0 > b+0 ? a+0 : b+0); exit !(m >= 10.0) }' && l_col="$Font_Red"
 
                     printf "${Font_Cyan}%s${Font_Green}%s%s${j_col}%s${Font_Suffix}${l_col}%s${Font_Suffix}\n" \
-                        "$(pad_cols_right "$u_lbl" 20)" \
-                        "$(pad_cols_left "$tx_d" 13)" \
-                        "$(pad_cols_left "$rx_d" 13)" \
-                        "$(pad_cols_left "$jit_d" 13)" \
+                        "$(pad_cols_right "$u_lbl" 23)" \
+                        "$(pad_cols_left "$tx_d" 12)" \
+                        "$(pad_cols_left "$rx_d" 12)" \
+                        "$(pad_cols_left "$jit_d" 12)" \
                         "$(pad_cols_left "$loss_d" 13)"
                 done <"$dir/udp_stream.list"
             elif [[ $SKIP_SPEED -eq 0 && $udp_stream_blocked -eq 1 ]]; then
@@ -1806,7 +1956,8 @@ run_module_network() {
         --arg q4 "$(kv_get "$dir/udp_proto.kv" "quic_v4_ok")" --arg q6 "$(kv_get "$dir/udp_proto.kv" "quic_v6_ok")" \
         --arg s4 "$(kv_get "$dir/udp_proto.kv" "stun_v4_ok")" --arg s6 "$(kv_get "$dir/udp_proto.kv" "stun_v6_ok")" \
         --arg d4 "$(kv_get "$dir/udp_proto.kv" "dns_v4_ok")" --arg d6 "$(kv_get "$dir/udp_proto.kv" "dns_v6_ok")" \
-        --arg pk_n "$peak_lbl" --arg pk_u "$peak_up" --arg pk_d "$peak_dn" --arg pk_m "$peak_ms" --arg pk_r "$peak_retr" \
+        --arg pk4_n "$peak4_lbl" --arg pk4_u "$peak4_up" --arg pk4_d "$peak4_dn" --arg pk4_m "$peak4_ms" --arg pk4_r "$peak4_retr" \
+        --arg pk6_n "$peak6_lbl" --arg pk6_u "$peak6_up" --arg pk6_d "$peak6_dn" --arg pk6_m "$peak6_ms" --arg pk6_r "$peak6_retr" \
         --argjson cn_lat "$cn_tcp_json" \
         --argjson routes "$routes_json" \
         --argjson sp_global "$sp_global_json" \
@@ -1826,7 +1977,8 @@ run_module_network() {
             chinaTcpLatency: $cn_lat,
             returnRoutes: $routes,
             speedtest: {
-                nearestMultiThread8T: (if $pk_u=="" then null else { location: $pk_n, sendMbps: ($pk_u|tonumber? // 0), recvMbps: ($pk_d|tonumber? // 0), latencyMs: ($pk_m|tonumber? // null), retransmits: $pk_r } end),
+                nearestIpv4Multi8T: (if $pk4_u=="" then null else { location: $pk4_n, sendMbps: ($pk4_u|tonumber? // 0), recvMbps: ($pk4_d|tonumber? // 0), latencyMs: ($pk4_m|tonumber? // null), retransmits: $pk4_r } end),
+                nearestIpv6Multi8T: (if $pk6_u=="" then null else { location: $pk6_n, sendMbps: ($pk6_u|tonumber? // 0), recvMbps: ($pk6_d|tonumber? // 0), latencyMs: ($pk6_m|tonumber? // null), retransmits: $pk6_r } end),
                 globalSingleThread1T: $sp_global,
                 trafficBytes: { tx: $tx_b, rx: $rx_b, total: ($tx_b + $rx_b) }
             },
@@ -1846,10 +1998,12 @@ run_module_network() {
         else
             printf "## 3. Network & Throughput Report\n\n"
         fi
-        if [[ -s "$dir/st_global.list" || -n "$peak_up" ]]; then
+        if [[ -s "$dir/st_global.list" || -n "$peak4_up" || -n "$peak6_up" ]]; then
             printf "| Location | Mode | ↑ Send | ↓ Recv | Latency | Retr |\n| :--- | :---: | :---: | :---: | :---: | :---: |\n"
-            [[ -n "$peak_up" ]] && printf "| **%s** | \`8T\` | **%s** | **%s** | \`%s ms\` | \`%s\` |\n" \
-                "$peak_lbl" "$(fmt_mbps "$peak_up")" "$(fmt_mbps "$peak_dn")" "$peak_ms" "$peak_retr"
+            [[ -n "$peak4_up" ]] && printf "| **%s** | \`IPv4 8T\` | **%s** | **%s** | \`%s ms\` | \`%s\` |\n" \
+                "$peak4_lbl" "$(fmt_mbps "$peak4_up")" "$(fmt_mbps "$peak4_dn")" "$peak4_ms" "$peak4_retr"
+            [[ -n "$peak6_up" ]] && printf "| **%s** | \`IPv6 8T\` | **%s** | **%s** | \`%s ms\` | \`%s\` |\n" \
+                "$peak6_lbl" "$(fmt_mbps "$peak6_up")" "$(fmt_mbps "$peak6_dn")" "$peak6_ms" "$peak6_retr"
             if [[ -s "$dir/st_global.list" ]]; then
                 local sn sup sdn sms srt
                 while IFS='|' read -r sn sup sdn sms srt; do

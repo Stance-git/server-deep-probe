@@ -211,18 +211,25 @@ for lc in cn en; do
             "$(pad_cols_left "67.3k" 13)" \
             "$(pad_cols_left "235us" 13)"
         printf "%s%s%s%s%s\n" \
-            "$(pad_cols_right "德国 · 法兰克福" 20)" \
-            "$(pad_cols_left "199 Mbps" 13)" \
-            "$(pad_cols_left "198 Mbps" 13)" \
-            "$(pad_cols_left "0.04ms" 13)" \
+            "$(pad_cols_right "乌兹别克 · 塔什干 10G" 23)" \
+            "$(pad_cols_left "199 Mbps" 12)" \
+            "$(pad_cols_left "198 Mbps" 12)" \
+            "$(pad_cols_left "0.04ms" 12)" \
             "$(pad_cols_left "0.0%/0.2%" 13)"
         printf "%s%s%s%s%s%s\n" \
-            "$(pad_cols_right "荷兰 · 阿姆斯特丹" 20)" \
-            "$(pad_cols_right "单线程" 8)" \
-            "$(pad_cols_left "9.42 Gbps" 13)" \
-            "$(pad_cols_left "9.38 Gbps" 13)" \
-            "$(pad_cols_left "7ms" 9)" \
+            "$(pad_cols_right "荷兰 · 阿姆斯特丹 100G" 23)" \
+            "$(pad_cols_right "IPv4 8T" 8)" \
+            "$(pad_cols_left "9.42 Gbps" 12)" \
+            "$(pad_cols_left "9.38 Gbps" 12)" \
+            "$(pad_cols_left "7ms" 8)" \
             "$(pad_cols_left "0" 9)"
+        printf "%s%s%s%s%s%s\n" \
+            "$(pad_cols_right "法国 · 巴黎 100G" 23)" \
+            "$(pad_cols_right "IPv6 8T" 8)" \
+            "$(pad_cols_left "8.91 Gbps" 12)" \
+            "$(pad_cols_left "9.12 Gbps" 12)" \
+            "$(pad_cols_left "4ms" 8)" \
+            "$(pad_cols_left "12" 9)"
     )
     while IFS= read -r ln; do
         w=$(display_width "$ln")
@@ -281,6 +288,23 @@ install_ephemeral_dig_shim
 PATH="$OLD_PATH"
 hash -r
 _list_kernel_disks >/dev/null
+
+# Verify CPU native physical core/thread resolver & endpoint shuffler
+[[ "$(resolve_cpu_native_spec "AMD Ryzen 9 9950X 16-Core Processor" 0 16 16 1)" == "16|32" ]] || { echo "FAIL: 9950X spec"; exit 1; }
+[[ "$(resolve_cpu_native_spec "AMD EPYC 7K62 48-Core Processor" 0 1 1 1)" == "48|96" ]] || { echo "FAIL: 7K62 spec"; exit 1; }
+[[ "$(resolve_cpu_native_spec "Intel(R) Xeon(R) Gold 6248 CPU @ 2.50GHz" 0 3 3 1)" == "20|40" ]] || { echo "FAIL: Gold 6248 spec"; exit 1; }
+[[ "$(resolve_cpu_native_spec "Intel(R) Xeon(R) E-2274G CPU @ 4.00GHz" 0 4 8 1)" == "4|8" ]] || { echo "FAIL: E-2274G spec"; exit 1; }
+[[ "$(resolve_cpu_native_spec "13th Gen Intel(R) Core(TM) i9-13900K" 0 4 4 1)" == "24|32" ]] || { echo "FAIL: 13900K hybrid spec"; exit 1; }
+[[ "$(resolve_cpu_native_spec "QEMU Virtual CPU version 2.5+" 0 2 2 1)" == "|" ]] || { echo "FAIL: QEMU virtual guard"; exit 1; }
+shuf_res=$(shuffle_endpoints_spec "a:1:2:10G;b:3:4:100G;c:5:6:200G")
+[[ "$shuf_res" == *"a:1:2:10G"* && "$shuf_res" == *"b:3:4:100G"* && "$shuf_res" == *"c:5:6:200G"* ]] || { echo "FAIL: shuffle_endpoints_spec=$shuf_res"; exit 1; }
+rtt_mock=$(
+    curl_q() { printf "0.025000 0.031500"; return 1; }
+    IFS=";"
+    probe_tcp_port_ms "example.com" 5201 4
+)
+[[ "$rtt_mock" == "6.5" ]] || { echo "FAIL: probe_tcp_port_ms DNS subtraction / IFS safety=$rtt_mock"; exit 1; }
+
 cleanup_all
 [[ ! -e "$WORK_ROOT" ]] || { echo "FAIL: cleanup_all left WORK_ROOT behind"; exit 1; }
 '

@@ -2032,6 +2032,176 @@ run_gb5_benchmark() {
     fi
 }
 
+# Resolve the processor chip's native factory physical core & thread count (e.g. EPYC 7K62 -> 48|96, Gold 6248 -> 20|40)
+# Layers: 1) Bare-metal SMBIOS Type 4 Core/Thread Count -> 2) Built-in Server/Desktop SKU Table -> 3) AMD "N-Core Processor" string -> 4) Bare-metal per-socket fallback
+resolve_cpu_native_spec() {
+    local raw_model="$1" is_ded="${2:-0}" os_cores="${3:-0}" os_threads="${4:-0}" os_socks="${5:-1}"
+    [[ -z "$raw_model" ]] && { echo "|"; return 0; }
+    if [[ "${raw_model,,}" =~ (qemu|common[[:space:]]+kvm|virtual[[:space:]]+cpu|common[[:space:]]+32-bit|^kvm|^unknown$) ]]; then
+        echo "|"
+        return 0
+    fi
+
+    # Layer 1: Bare-metal SMBIOS Type 4 hardware register (accurate even if HT is disabled in BIOS)
+    if [[ "$is_ded" == "1" && $(id -u) -eq 0 ]] && command -v dmidecode >/dev/null 2>&1; then
+        local dmi_spec
+        dmi_spec=$(LC_ALL=C dmidecode -t processor 2>/dev/null | awk '
+            /^Handle / { if (pop && cc > 0 && tc >= cc) { printf "%d|%d\n", cc, tc; found=1; exit }; pop=0; cc=0; tc=0 }
+            /Status:.*Populated/ { pop=1 }
+            /^[ \t]*Core Count:[ \t]*[0-9]+/ { sub(/.*Core Count:[ \t]*/, ""); cc=$1+0 }
+            /^[ \t]*Thread Count:[ \t]*[0-9]+/ { sub(/.*Thread Count:[ \t]*/, ""); tc=$1+0 }
+            END { if (!found && pop && cc > 0 && tc >= cc) printf "%d|%d\n", cc, tc }
+        ')
+        if [[ "$dmi_spec" =~ ^[0-9]+\|[0-9]+$ ]]; then
+            printf '%s\n' "$dmi_spec"
+            return 0
+        fi
+    fi
+
+    # Layer 2 & 3: Built-in Server/Desktop SKU Spec Dictionary + AMD "N-Core Processor" brand parser
+    local spec
+    spec=$(LC_ALL=C awk -v raw="$raw_model" '
+    function out(c, t) { printf "%d|%d\n", c, t; matched = 1; exit }
+    BEGIN {
+        matched = 0
+        u = toupper(raw)
+        gsub(/\(R\)|\(TM\)|CPU|PROCESSOR|@.*/, " ", u)
+        gsub(/[ \t]+/, " ", u)
+        gsub(/^ | $/, "", u)
+
+        # --- Intel Xeon E3 & Xeon E-21xx/22xx/23xx/24xx & Xeon 63xxP ---
+        if (u ~ /E3-122[05]/) out(4, 4)
+        if (u ~ /E3-12(30|31|40|41|45|46|65L|70|71|75|76|80|81|85|86)/) out(4, 8)
+        if (u ~ /E-2[1234]24/) out(4, 4)
+        if (u ~ /E-2[1234](34|44|74)/) out(4, 8)
+        if (u ~ /E-2[1234](26|36)/) { if (u ~ /E-2[12]26/) out(6, 6); else out(6, 12) }
+        if (u ~ /E-2[123](46|76|86)/) out(6, 12)
+        if (u ~ /E-2[1234](78|88)/) out(8, 16)
+
+        # --- Intel Xeon D ---
+        if (u ~ /D-152[01]/) out(4, 8)
+        if (u ~ /D-154[01]|D-214[16]/) out(8, 16)
+        if (u ~ /D-1587|D-218[37]/) out(16, 32)
+        if (u ~ /D-2796/) out(20, 40)
+
+        # --- Intel Xeon E5 v1-v4 ---
+        if (u ~ /E5-1620/) out(4, 8)
+        if (u ~ /E5-1650/) out(6, 12)
+        if (u ~ /E5-1660/) { if (u ~ /V[34]/) out(8, 16); else out(6, 12) }
+        if (u ~ /E5-260[39]/) { if (u ~ /2609 V4/) out(8, 8); else if (u ~ /V[34]/) out(6, 6); else out(4, 4) }
+        if (u ~ /E5-2620/) { if (u ~ /V4/) out(8, 16); else out(6, 12) }
+        if (u ~ /E5-2630/) { if (u ~ /V4/) out(10, 20); else if (u ~ /V3/) out(8, 16); else out(6, 12) }
+        if (u ~ /E5-2640/) { if (u ~ /V4/) out(10, 20); else if (u ~ /V[23]/) out(8, 16); else out(6, 12) }
+        if (u ~ /E5-2650/) { if (u ~ /V4/) out(12, 24); else if (u ~ /V3/) out(10, 20); else out(8, 16) }
+        if (u ~ /E5-2660/) { if (u ~ /V4/) out(14, 28); else if (u ~ /V[23]/) out(10, 20); else out(8, 16) }
+        if (u ~ /E5-2667/) { if (u ~ /V[234]/) out(8, 16); else out(6, 12) }
+        if (u ~ /E5-2670/) { if (u ~ /V3/) out(12, 24); else if (u ~ /V2/) out(10, 20); else out(8, 16) }
+        if (u ~ /E5-267[368] V3/) out(12, 24)
+        if (u ~ /E5-2673 V4/) out(20, 40)
+        if (u ~ /E5-2680/) { if (u ~ /V4/) out(14, 28); else if (u ~ /V3/) out(12, 24); else if (u ~ /V2/) out(10, 20); else out(8, 16) }
+        if (u ~ /E5-268[23] V4/) out(16, 32)
+        if (u ~ /E5-2686 V4/) out(18, 36)
+        if (u ~ /E5-2690/) { if (u ~ /V4/) out(14, 28); else if (u ~ /V3/) out(12, 24); else if (u ~ /V2/) out(10, 20); else out(8, 16) }
+        if (u ~ /E5-269[57] V2/) out(12, 24)
+        if (u ~ /E5-269[57] V3/) out(14, 28)
+        if (u ~ /E5-2695 V4|E5-2697 V4|E5-2698 V3/) out(18, 36)
+        if (u ~ /E5-2698 V4/) out(20, 40)
+        if (u ~ /E5-269[69] V3/) out(18, 36)
+        if (u ~ /E5-269[69] V4/) out(22, 44)
+
+        # --- Intel Xeon Scalable Bronze / Silver / Gold / Platinum ---
+        if (u ~ /BRONZE 3[12]04/) out(6, 6)
+        if (u ~ /BRONZE 3[12]06/) out(8, 8)
+        if (u ~ /SILVER (4108|4110|4208|4309Y)/) out(8, 16)
+        if (u ~ /SILVER (4114|4210|4410T)/) out(10, 20)
+        if (u ~ /SILVER (4116|4214|4310|4410Y)/) out(12, 24)
+        if (u ~ /SILVER (4216|4314|4514Y)/) out(16, 32)
+        if (u ~ /SILVER 4316/) out(20, 40)
+        if (u ~ /GOLD (5118|5217|6126|6136|6246)/) { if (u ~ /5217/) out(8, 16); else out(12, 24) }
+        if (u ~ /GOLD (5120|6132)/) out(14, 28)
+        if (u ~ /GOLD (5218|6130|6226R|6242|6326)/) out(16, 32)
+        if (u ~ /GOLD (5220|6140|6150|6240)/) out(18, 36)
+        if (u ~ /GOLD (5218R|6133|6138|6148|6230|6248|6330)/) { if (u ~ /6248R/) out(24, 48); else if (u ~ /6230R/) out(26, 52); else if (u ~ /6330/) out(28, 56); else out(20, 40) }
+        if (u ~ /GOLD (6152|6238)/) out(22, 44)
+        if (u ~ /GOLD (5220R|5318Y|5418Y|6240R|6248R|6252|6342)/) out(24, 48)
+        if (u ~ /GOLD (6230R)/) out(26, 52)
+        if (u ~ /GOLD (6258R|6330|6348)/) out(28, 56)
+        if (u ~ /GOLD (6338|6430|6438|6530)/) out(32, 64)
+        if (u ~ /PLATINUM (8124M|8175M)/) { if (u ~ /8124M/) out(18, 36); else out(24, 48) }
+        if (u ~ /PLATINUM (8160|8168|8259CL|8260|8268|8272CL|8275CL)/) { if (u ~ /8272CL/) out(26, 52); else out(24, 48) }
+        if (u ~ /PLATINUM (8171M|8176|8180|8280)/) { if (u ~ /8171M/) out(26, 52); else out(28, 56) }
+        if (u ~ /PLATINUM (8352Y|8358|8369B|8375C)/) out(32, 64)
+        if (u ~ /PLATINUM (8360Y)/) out(36, 72)
+        if (u ~ /PLATINUM (8380)/) out(40, 80)
+        if (u ~ /PLATINUM (8457C|8468|8488C|8558)/) out(48, 96)
+        if (u ~ /PLATINUM (8470)/) out(52, 104)
+        if (u ~ /PLATINUM (8480|8580)/) { if (u ~ /8580/) out(60, 120); else out(56, 112) }
+        if (u ~ /PLATINUM 8592/) out(64, 128)
+
+        # --- Intel Core (Gen 6-14 Hybrid & Core Ultra 200) & Intel N/Atom ---
+        if (u ~ /(^| )N(95|97|100|150)( |$)|J4125|C3558/) out(4, 4)
+        if (u ~ /(^| )N30[05]( |$)|C3758/) out(8, 8)
+        if (u ~ /I5-[89][456]00/) out(6, 6)
+        if (u ~ /I5-(10400|11400|12400)/) out(6, 12)
+        if (u ~ /I5-(12600K|13400|14400)/) out(10, 16)
+        if (u ~ /I5-(13500|13600K|14500|14600K)/) out(14, 20)
+        if (u ~ /I7-7700/) out(4, 8)
+        if (u ~ /I7-8700/) out(6, 12)
+        if (u ~ /I7-9700/) out(8, 8)
+        if (u ~ /I7-(10700|11700)/) out(8, 16)
+        if (u ~ /I7-12700/) out(12, 20)
+        if (u ~ /I7-13700/) out(16, 24)
+        if (u ~ /I7-14700/) out(20, 28)
+        if (u ~ /I9-9900|I9-11900/) out(8, 16)
+        if (u ~ /I9-10(850|900)/) out(10, 20)
+        if (u ~ /I9-12900/) out(16, 24)
+        if (u ~ /I9-(13900|14900)/) out(24, 32)
+        if (u ~ /ULTRA 9 285/) out(24, 24)
+        if (u ~ /ULTRA 7 265/) out(20, 20)
+        if (u ~ /ULTRA 5 245/) out(14, 14)
+
+        # --- AMD Ryzen & EPYC Explicit SKUs ---
+        if (u ~ /RYZEN 5 3500/) out(6, 6)
+        if (u ~ /RYZEN 5 [1234579]600|RYZEN 5 5500|RYZEN 5 7500F|EPYC 4244P/) out(6, 12)
+        if (u ~ /RYZEN 7 ([123579]700|[123579]800)|EPYC (4344P|4364P|7232P|7252|7262|7F32)/) out(8, 16)
+        if (u ~ /RYZEN 9 ([3579]900)|EPYC (4464P|4484PX|7272)/) out(12, 24)
+        if (u ~ /RYZEN 9 ([3579]950)|EPYC (4564P|4584PX|7281|7282|7302|7313|7343|9124)/) out(16, 32)
+        if (u ~ /EPYC (7351|7352|7401|7402|7413|7443|9224|9254)/) out(24, 48)
+        if (u ~ /EPYC (7451|7452|7501|7502|7513|7542|7543|9334|9354|9374F)/) out(32, 64)
+        if (u ~ /EPYC (7551|7552|7642|7643|7K62|7R32|9454|9474F)/) out(48, 96)
+        if (u ~ /EPYC (7662|7702|7713|7742|7763|7773X|7B12|7B13|7R13|7T83|7V12|7V13|7Y83|9534|9554)/) out(64, 128)
+        if (u ~ /EPYC (9634)/) out(84, 168)
+        if (u ~ /EPYC (9654|9684X)/) out(96, 192)
+        if (u ~ /EPYC (9754)/) out(128, 256)
+
+        # --- ARM Server Chips ---
+        if (u ~ /ALTRA Q64|GRAVITON[23]( |$)/) out(64, 64)
+        if (u ~ /ALTRA Q80/) out(80, 80)
+        if (u ~ /GRAVITON4/) out(96, 96)
+        if (u ~ /ALTRA MAX M128/) out(128, 128)
+
+        # --- Layer 3: AMD Raw "N-Core Processor" Brand String Fallback ---
+        if (match(raw, /[0-9]+-[Cc]ore [Pp]rocessor/)) {
+            s = substr(raw, RSTART, RLENGTH)
+            sub(/[^0-9].*/, "", s)
+            nc = s + 0
+            if (nc > 0) out(nc, nc * 2)
+        }
+    }')
+    if [[ "$spec" =~ ^[0-9]+\|[0-9]+$ ]]; then
+        printf '%s\n' "$spec"
+        return 0
+    fi
+
+    # Layer 4: Bare-metal per-socket fallback when running directly on physical hardware
+    if [[ "$is_ded" == "1" ]] && ((os_cores > 0 && os_threads >= os_cores)); then
+        local sk=$((os_socks > 0 ? os_socks : 1))
+        printf '%d|%d\n' $((os_cores / sk)) $((os_threads / sk))
+        return 0
+    fi
+    echo "|"
+}
+
 # ==============================================================================
 # Full Module 1 Runner: Hardware + Dedicated SMART + Memory + FIO + GB5
 # Generates Terminal Output, Lossless Dark-Card PNG #1, HW_JSON & HW_MD_SECTION
@@ -2094,11 +2264,11 @@ run_module_hardware() {
     [[ -r /proc/loadavg ]] && load_str=$(awk '{printf "%s, %s, %s", $1, $2, $3}' /proc/loadavg)
 
     # CPU Info
-    local cpu_model="" cpu_threads=0 cpu_cores=0 cpu_sockets=0 cpu_mhz="" cpu_max_mhz="" l2_cache="" l3_cache="" cpu_flags=""
+    local raw_cpu_model="" cpu_model="" cpu_threads=0 cpu_cores=0 cpu_sockets=0 cpu_mhz="" cpu_max_mhz="" l2_cache="" l3_cache="" cpu_flags=""
     if command -v lscpu >/dev/null 2>&1; then
         local lsc
         lsc=$(LC_ALL=C lscpu 2>/dev/null || true)
-        cpu_model=$(awk -F: '/^Model name:/ {gsub(/^[ \t]+|[ \t]+$/, "", $2); print $2; exit}' <<<"$lsc")
+        raw_cpu_model=$(awk -F: '/^Model name:/ {gsub(/^[ \t]+|[ \t]+$/, "", $2); print $2; exit}' <<<"$lsc")
         cpu_threads=$(awk -F: '/^CPU\(s\):/ {gsub(/[^0-9]/, "", $2); print $2; exit}' <<<"$lsc")
         local cps spc
         cps=$(awk -F: '/^Core\(s\) per socket:/ {gsub(/[^0-9]/, "", $2); print $2; exit}' <<<"$lsc")
@@ -2114,7 +2284,7 @@ run_module_hardware() {
         cpu_flags=$(awk -F: '/^Flags:/ {print tolower($2); exit}' <<<"$lsc")
     fi
     if [[ -r /proc/cpuinfo ]]; then
-        [[ -z "$cpu_model" ]] && cpu_model=$(awk -F: '/^(model name|Processor|Hardware|cpu model)[ \t]*:/ {gsub(/^[ \t]+|[ \t]+$/, "", $2); if ($2 != "") {print $2; exit}}' /proc/cpuinfo)
+        [[ -z "$raw_cpu_model" ]] && raw_cpu_model=$(awk -F: '/^(model name|Processor|Hardware|cpu model)[ \t]*:/ {gsub(/^[ \t]+|[ \t]+$/, "", $2); if ($2 != "") {print $2; exit}}' /proc/cpuinfo)
         if [[ ! "$cpu_threads" =~ ^[0-9]+$ ]] || ((cpu_threads == 0)); then
             cpu_threads=$(grep -c '^processor[[:space:]]*:' /proc/cpuinfo 2>/dev/null || echo 1)
         fi
@@ -2124,8 +2294,11 @@ run_module_hardware() {
     fi
     [[ -z "$cpu_max_mhz" && -r /sys/devices/system/cpu/cpu0/cpufreq/cpuinfo_max_freq ]] && \
         cpu_max_mhz=$(awk '{printf "%.0f", $1 / 1000.0}' /sys/devices/system/cpu/cpu0/cpufreq/cpuinfo_max_freq 2>/dev/null || true)
-    cpu_model=$(printf '%s' "$cpu_model" | sed -E 's/\(R\)|\(TM\)|\(tm\)//g; s/[[:space:]]+CPU[[:space:]]+@/ @/g; s/[[:space:]]+[0-9]+-Core Processor//g; s/[[:space:]]+/ /g; s/^[[:space:]]+//; s/[[:space:]]+$//')
+    cpu_model=$(printf '%s' "$raw_cpu_model" | sed -E 's/\(R\)|\(TM\)|\(tm\)//g; s/[[:space:]]+CPU[[:space:]]+@/ @/g; s/[[:space:]]+[0-9]+-Core Processor//g; s/[[:space:]]+/ /g; s/^[[:space:]]+//; s/[[:space:]]+$//')
     ((cpu_cores <= 0)) && cpu_cores=$cpu_threads
+
+    local cpu_nat_c="" cpu_nat_t=""
+    IFS='|' read -r cpu_nat_c cpu_nat_t <<<"$(resolve_cpu_native_spec "$raw_cpu_model" "$is_dedicated" "$cpu_cores" "$cpu_threads" "$cpu_sockets")"
 
     # CPU Feature flags
     local f_virt=0 f_aes=0 f_avx2=0 f_avx512=0 f_sha=0 f_neon=0 f_sve=0
@@ -2315,9 +2488,31 @@ run_module_hardware() {
     local cn=1
     [[ "$LANG_CODE" == "en" ]] && cn=0
 
-    local topo_str="${cpu_cores} Cores / ${cpu_threads} Threads"
-    ((cn)) && topo_str="${cpu_cores} 物理核 / ${cpu_threads} 线程"
-    ((cpu_sockets > 1)) && topo_str="${cpu_sockets} Sockets · ${topo_str}"
+    local cpu_model_disp="${cpu_model:-Unknown CPU}"
+    if [[ "$cpu_nat_c" =~ ^[0-9]+$ && "$cpu_nat_t" =~ ^[0-9]+$ ]] && ((cpu_nat_c > 0)); then
+        if [[ $is_dedicated -eq 1 ]] && ((cpu_sockets > 1)); then
+            if ((cn)); then
+                cpu_model_disp="${cpu_sockets}x ${cpu_model_disp} (单颗${cpu_nat_c}核${cpu_nat_t}线程)"
+            else
+                cpu_model_disp="${cpu_sockets}x ${cpu_model_disp} (${cpu_nat_c}C/${cpu_nat_t}T each)"
+            fi
+        else
+            if ((cn)); then
+                cpu_model_disp="${cpu_model_disp} (${cpu_nat_c}核${cpu_nat_t}线程)"
+            else
+                cpu_model_disp="${cpu_model_disp} (${cpu_nat_c}C/${cpu_nat_t}T)"
+            fi
+        fi
+    fi
+
+    local topo_str
+    if [[ $is_dedicated -eq 1 ]]; then
+        topo_str="${cpu_cores} Cores / ${cpu_threads} Threads"
+        ((cn)) && topo_str="${cpu_cores} 物理核 / ${cpu_threads} 线程"
+        ((cpu_sockets > 1)) && topo_str="${cpu_sockets} Sockets · ${topo_str}"
+    else
+        topo_str="${cpu_threads} vCPU"
+    fi
     if [[ -n "$cpu_max_mhz" && "$cpu_max_mhz" != "0" ]]; then
         topo_str+=" · Max ${cpu_max_mhz} MHz"
     elif [[ -n "$cpu_mhz" && "$cpu_mhz" != "0" ]]; then
@@ -2525,12 +2720,12 @@ run_module_hardware() {
         # Section 2: Processor
         if ((cn)); then
             print_section_header "二、处理器"
-            print_s1_wrapped "处理器型号：    " "${cpu_model:-Unknown CPU}" "$Font_Green"
+            print_s1_wrapped "处理器型号：    " "$cpu_model_disp" "$Font_Green"
             print_s1_wrapped "核心与缓存：    " "${topo_str}${cache_str:+ · $cache_str}" "$Font_Green"
             printf "${Font_Cyan}指令集扩展：    ${Font_Suffix}"
         else
             print_section_header "2. Processor"
-            print_s1_wrapped "CPU Model:          " "${cpu_model:-Unknown CPU}" "$Font_Green"
+            print_s1_wrapped "CPU Model:          " "$cpu_model_disp" "$Font_Green"
             print_s1_wrapped "Topology & Cache:   " "${topo_str}${cache_str:+ · $cache_str}" "$Font_Green"
             printf "${Font_Cyan}ISA Extensions:     ${Font_Suffix}"
         fi
@@ -3068,6 +3263,8 @@ run_module_hardware() {
         --arg cg_th "${cg_th_delta:-0}" \
         --arg jp50 "$jit_p50" --arg jp99 "$jit_p99" \
         --arg cpu "$cpu_model" \
+        --arg nat_c "$cpu_nat_c" \
+        --arg nat_t "$cpu_nat_t" \
         --argjson cores "$cpu_cores" \
         --argjson threads "$cpu_threads" \
         --arg idle_t "$idle_temp" \
@@ -3100,7 +3297,10 @@ run_module_hardware() {
                 wakeupJitterUs: { p50: ($jp50|tonumber? // null), p99: ($jp99|tonumber? // null) }
             },
             cpu: {
-                model: $cpu, physicalCores: $cores, threads: $threads,
+                model: $cpu,
+                nativeCores: ($nat_c|tonumber? // null),
+                nativeThreads: ($nat_t|tonumber? // null),
+                physicalCores: $cores, threads: $threads,
                 idleTempC: ($idle_t|tonumber? // null), peakTempC: ($peak_t|tonumber? // null),
                 peakPowerWatts: ($peak_w|tonumber? // null),
                 sustainedLoadMHz: ($load_m|tonumber? // null)

@@ -6970,7 +6970,7 @@ probe_db_ippure() {
     if [[ -z "$resp" ]] || ! jq -e . >/dev/null 2>&1 <<<"$resp"; then
         return 0
     fi
-    local r_ip asn org cc country region city tz lat lon post score is_res is_bcast
+    local r_ip asn org cc country region city tz lat lon post score is_res
     r_ip=$(jq -r '.ip // empty' <<<"$resp")
     # Ensure response matches target IP
     [[ -n "$r_ip" && "${r_ip,,}" != "${ip,,}" ]] && return 0
@@ -6986,7 +6986,6 @@ probe_db_ippure() {
     post=$(jq -r '.postalCode // empty' <<<"$resp")
     score=$(jq -r '.fraudScore // empty' <<<"$resp")
     is_res=$(jq -r 'if .isResidential == null then "" else (.isResidential|tostring) end' <<<"$resp")
-    is_bcast=$(jq -r 'if .isBroadcast == null then "" else (.isBroadcast|tostring) end' <<<"$resp")
 
     local utype="" srv=""
     if [[ "$is_res" == "true" ]]; then
@@ -7010,7 +7009,6 @@ lon=$lon
 post=$post
 score=$score
 is_res=$is_res
-is_bcast=$is_bcast
 utype=$utype
 srv=$srv
 EOF
@@ -7051,14 +7049,6 @@ probe_db_ipforai() {
         "access_type=" + s(.accessProfile.accessType),
         "as_cat=" + s(.asMetadata.category // .peeringdbMetadata.category // .ownershipProfile.asnEntity.category),
         "dual_isp=" + s(.ownershipProfile.dualIspStatus),
-        "route_type=" + s(.routingProfile.routeType),
-        "route_conf=" + s(.routingProfile.confidence),
-        "route_ptr_only=" + (
-            if ((.routingProfile.evidence // []) | length) > 0 and
-               ([.routingProfile.evidence[]? | tostring | test("主机名归属|hostname"; "i")] | any) and
-               ([.routingProfile.evidence[]? | tostring | test("广播前缀|多个地区|anycast"; "i")] | any | not)
-            then "true" else "false" end
-        ),
         "px_is_proxy=" + s(.riskProfile.isProxy),
         "px_type=" + s(.riskProfile.proxyType),
         "px_usage=" + s(.riskProfile.usageType),
@@ -7082,44 +7072,192 @@ probe_db_ipforai() {
     ' <<<"$resp" >"$out"
 }
 
-# Determine Native IP (1) vs Broadcast/Anycast IP (0) by prioritizing authoritative RIR
-# country & Anycast status over unverified reverse-DNS PTR TLD heuristics (e.g. OVH *.eu).
-# Args: <cc> <rir_cc> <sub_reg_cc> <reg_cc> <auth_status_chk> <ippure_bcast> <ipforai_route> <ipforai_conf> <ipforai_ptr_only>
-resolve_is_native_ip() {
-    local _cc="$1" _rir_cc="$2" _sub_cc="$3" _reg_cc="$4" _auth_st="$5"
-    local _ipp_bc="$6" _ai_rt="$7" _ai_conf="$8" _ai_ptr="$9"
+# Pure-AWK IPv4/IPv6 CIDR containment matcher (zero Python3 dependency; mawk/gawk safe)
+# Reads CIDR prefixes from stdin (one per line), outputs "1" if target_ip matches any prefix else "0"
+ip_in_cidr_list() {
+    local target_ip="$1"
+    LC_ALL=C awk -v TIP="$target_ip" '
+    function hex2val(h,   i, c, v, p) {
+        v = 0
+        h = tolower(h)
+        for (i = 1; i <= length(h); i++) {
+            c = substr(h, i, 1)
+            p = index("0123456789abcdef", c)
+            if (p == 0) return -1
+            v = v * 16 + (p - 1)
+        }
+        return v
+    }
+    function v4_to_u32(s,   n, a, i, v) {
+        n = split(s, a, ".")
+        if (n != 4) return -1
+        v = 0
+        for (i = 1; i <= 4; i++) {
+            if (a[i] !~ /^[0-9]+$/) return -1
+            if (a[i] + 0 < 0 || a[i] + 0 > 255) return -1
+            v = v * 256 + (a[i] + 0)
+        }
+        return v
+    }
+    function v6_to_bin(s, out,   pos, left_s, right_s, nl, nr, la, ra, i, z, idx, g, b, k, v) {
+        sub(/%.*/, "", s)
+        pos = index(s, "::")
+        idx = 0
+        if (pos > 0) {
+            left_s = substr(s, 1, pos - 1)
+            right_s = substr(s, pos + 2)
+            nl = (left_s == "" ? 0 : split(left_s, la, ":"))
+            nr = (right_s == "" ? 0 : split(right_s, ra, ":"))
+            z = 8 - nl - nr
+            if (z < 1) return 0
+            for (i = 1; i <= nl; i++) g[++idx] = la[i]
+            for (i = 1; i <= z; i++)  g[++idx] = "0"
+            for (i = 1; i <= nr; i++) g[++idx] = ra[i]
+        } else {
+            idx = split(s, g, ":")
+        }
+        if (idx != 8) return 0
+        b = ""
+        for (i = 1; i <= 8; i++) {
+            v = hex2val(g[i])
+            if (v < 0 || v > 65535) return 0
+            for (k = 32768; k >= 1; k = int(k / 2)) {
+                if (v >= k) { b = b "1"; v -= k } else { b = b "0" }
+            }
+        }
+        out[1] = b
+        return 1
+    }
+    BEGIN {
+        is_v6 = (index(TIP, ":") > 0 ? 1 : 0)
+        ok_t = 0
+        if (is_v6) {
+            ok_t = v6_to_bin(TIP, tb)
+            tbin = tb[1]
+        } else {
+            tu32 = v4_to_u32(TIP)
+            ok_t = (tu32 >= 0 ? 1 : 0)
+        }
+        hit = 0
+    }
+    ok_t && !hit {
+        line = $0
+        sub(/#.*/, "", line)
+        gsub(/^[ \t\r]+|[ \t\r]+$/, "", line)
+        if (line == "") next
+        slash = index(line, "/")
+        if (slash <= 0) next
+        net = substr(line, 1, slash - 1)
+        plen = substr(line, slash + 1) + 0
+        if (is_v6) {
+            if (index(net, ":") == 0 || plen < 0 || plen > 128) next
+            if (v6_to_bin(net, nb)) {
+                if (substr(tbin, 1, plen) == substr(nb[1], 1, plen)) { hit = 1; exit }
+            }
+        } else {
+            if (index(net, ":") > 0 || plen < 0 || plen > 32) next
+            nu32 = v4_to_u32(net)
+            if (nu32 < 0) next
+            if (plen == 0) { hit = 1; exit }
+            div = 2 ^ (32 - plen)
+            if (int(tu32 / div) == int(nu32 / div)) { hit = 1; exit }
+        }
+    }
+    END { print (hit ? "1" : "0") }'
+}
 
-    if [[ "${_auth_st^^}" == *"ANYCAST"* ]]; then
+# Build Team Cymru RIR delegation DNS TXT query domain (origin.asn.cymru.com / origin6.asn.cymru.com)
+build_cymru_origin_qname() {
+    local target_ip="$1"
+    LC_ALL=C awk -v TIP="$target_ip" '
+    BEGIN {
+        sub(/%.*/, "", TIP)
+        if (index(TIP, ":") > 0) {
+            pos = index(TIP, "::")
+            idx = 0
+            if (pos > 0) {
+                ls = substr(TIP, 1, pos - 1)
+                rs = substr(TIP, pos + 2)
+                nl = (ls == "" ? 0 : split(ls, la, ":"))
+                nr = (rs == "" ? 0 : split(rs, ra, ":"))
+                z = 8 - nl - nr
+                if (z < 1) exit
+                for (i = 1; i <= nl; i++) g[++idx] = la[i]
+                for (i = 1; i <= z; i++)  g[++idx] = "0"
+                for (i = 1; i <= nr; i++) g[++idx] = ra[i]
+            } else {
+                idx = split(TIP, g, ":")
+            }
+            if (idx != 8) exit
+            hex32 = ""
+            for (i = 1; i <= 8; i++) {
+                h = tolower(g[i])
+                if (h !~ /^[0-9a-f]+$/ || length(h) > 4) exit
+                while (length(h) < 4) h = "0" h
+                hex32 = hex32 h
+            }
+            out = ""
+            for (i = 32; i >= 1; i--) {
+                out = out substr(hex32, i, 1) "."
+            }
+            print out "origin6.asn.cymru.com"
+        } else {
+            n = split(TIP, a, ".")
+            if (n != 4) exit
+            for (i = 1; i <= 4; i++) {
+                if (a[i] !~ /^[0-9]+$/ || a[i] + 0 > 255) exit
+            }
+            printf "%s.%s.%s.%s.origin.asn.cymru.com\n", a[4], a[3], a[2], a[1]
+        }
+    }'
+}
+
+# Majority-vote physical GeoIP country across primary registries (excludes IPPure/IPForAI)
+resolve_consensus_geo_cc() {
+    local fallback_cc="$1"
+    shift
+    local best_cc="" best_cnt=0 tok
+    local -A counts=()
+    local -a order=()
+    for tok in "$@"; do
+        tok="${tok^^}"
+        [[ "$tok" =~ ^[A-Z]{2}$ ]] || continue
+        [[ "$tok" =~ ^(EU|AP|ZZ|XX)$ ]] && continue
+        if [[ -z "${counts[$tok]:-}" ]]; then
+            counts[$tok]=0
+            order+=("$tok")
+        fi
+        counts[$tok]=$((counts[$tok] + 1))
+    done
+    for tok in "${order[@]}"; do
+        if ((counts[$tok] > best_cnt)); then
+            best_cnt=${counts[$tok]}
+            best_cc="$tok"
+        fi
+    done
+    if [[ -n "$best_cc" ]]; then
+        printf '%s' "$best_cc"
+    else
+        printf '%s' "${fallback_cc^^}"
+    fi
+}
+
+# Determine Native IP (1) vs Broadcast/Anycast IP (0) strictly from authoritative
+# 5-RIR delegation/RDAP/WHOIS records, active BGP Anycast prefix tables, and
+# primary GeoIP consensus — zero reliance on third-party broadcast flags (e.g. IPPure/IPForAI).
+# Args: <actual_cc> <rir_cc> <sub_reg_cc> <auth_status_chk> <bgp_anycast>
+resolve_is_native_ip() {
+    local _cc="$1" _rir_cc="$2" _sub_cc="$3" _auth_st="$4" _bgp_any="$5"
+
+    if [[ "${_auth_st^^}" == *"ANYCAST"* || "$_bgp_any" == "1" ]]; then
         printf '0'
         return 0
     fi
-    if [[ "$_ai_rt" == "anycast_likely" && "$_ai_ptr" != "true" ]]; then
-        local _rir_native_ok=0
-        if [[ -n "$_cc" && ( -n "$_rir_cc" || -n "$_sub_cc" ) ]]; then
-            if [[ ( -z "$_rir_cc" || "$_rir_cc" == "$_cc" ) && ( -z "$_sub_cc" || "$_sub_cc" == "$_cc" ) ]]; then
-                _rir_native_ok=1
-            fi
-        fi
-        if ((_rir_native_ok == 0)) || [[ "$_ipp_bc" == "true" || "$_ai_conf" == "high" ]]; then
-            printf '0'
-            return 0
-        fi
-    fi
-    if [[ -n "$_rir_cc" || -n "$_sub_cc" ]]; then
-        if [[ -n "$_rir_cc" && -n "$_cc" && "$_rir_cc" != "$_cc" ]]; then
-            printf '0'
-            return 0
-        elif [[ -n "$_sub_cc" && -n "$_cc" && "$_sub_cc" != "$_cc" ]]; then
-            printf '0'
-            return 0
-        fi
-        printf '1'
-        return 0
-    fi
-    if [[ "$_ipp_bc" == "true" || "$_ai_rt" == "geo_mismatch" ]]; then
+    if [[ -n "$_rir_cc" && -n "$_cc" && "$_rir_cc" != "$_cc" ]]; then
         printf '0'
         return 0
-    elif [[ -n "$_cc" && -n "$_reg_cc" && "$_cc" != "$_reg_cc" && "$_ipp_bc" != "false" ]]; then
+    fi
+    if [[ -n "$_sub_cc" && -n "$_cc" && "$_sub_cc" != "$_cc" ]]; then
         printf '0'
         return 0
     fi
@@ -7144,7 +7282,20 @@ probe_authoritative_rir() {
         [[ -n "$res" && "$res" == *"{"* ]] && printf '%s' "$res" || true
     }
 
-    # Wave 1: Query official RIPE NCC RIS/RIR/WHOIS/History & 5-RIR authoritative RDAP in parallel
+    rir_fetch_raw() {
+        local url="$1" tm="${2:-5}" res=""
+        if [[ -n "${RAW_PROXY:-}" && -n "${PROXY_REMOTE:-}" ]]; then
+            res=$(curl -q -A "$UA_CHROME" ${USE_NIC:+--interface "$USE_NIC"} -x "$PROXY_REMOTE" -fsSL --connect-timeout 3 --max-time "$tm" "$url" 2>/dev/null || true)
+        elif [[ -n "${USE_NIC:-}" ]]; then
+            res=$(curl -q -A "$UA_CHROME" --noproxy '*' --interface "$USE_NIC" -fsSL --connect-timeout 3 --max-time "$tm" "$url" 2>/dev/null || true)
+        fi
+        if [[ -z "$res" ]]; then
+            res=$(curl -q -A "$UA_CHROME" -fsSL --connect-timeout 3 --max-time "$tm" "$url" 2>/dev/null || true)
+        fi
+        [[ -n "$res" ]] && printf '%s' "$res" || true
+    }
+
+    # Wave 1: Query official RIPE NCC RIS/RIR/WHOIS/History, 5-RIR RDAP, RIR DNS mirror & BGP Anycast table in parallel
     (
         rir_fetch "https://stat.ripe.net/data/network-info/data.json?resource=${ip}" 10 >"$sub_dir/net_raw"
     ) &
@@ -7168,6 +7319,24 @@ probe_authoritative_rir() {
         fi
         [[ -n "$rdap_ip" ]] && printf '%s' "$rdap_ip" >"$sub_dir/rdap_ip_raw"
     ) &
+    (
+        local ac_url="https://raw.githubusercontent.com/bgptools/anycast-prefixes/master/anycatch-v4-prefixes.txt"
+        [[ "$ip" == *:* ]] && ac_url="https://raw.githubusercontent.com/bgptools/anycast-prefixes/master/anycatch-v6-prefixes.txt"
+        local ac_list=""
+        ac_list=$(rir_fetch_raw "$ac_url" 5)
+        if [[ -n "$ac_list" ]]; then
+            ip_in_cidr_list "$ip" <<<"$ac_list" >"$sub_dir/bgp_anycast"
+        fi
+    ) &
+    if command -v dig >/dev/null 2>&1; then
+        (
+            local oq
+            oq=$(build_cymru_origin_qname "$ip")
+            if [[ -n "$oq" ]]; then
+                dig +short +time=2 +tries=1 TXT "$oq" >"$sub_dir/cymru_orig_raw" 2>/dev/null || true
+            fi
+        ) &
+    fi
     wait
 
     local bgp_pfx="" cur_asn=""
@@ -7302,12 +7471,44 @@ probe_authoritative_rir() {
             ' <"$sub_dir/alloc_raw" 2>/dev/null || true
         )
     fi
-    local final_rir="${rir_name:-$alloc_rir}"
-    local final_rir_pfx="${rir_pfx_1:-$alloc_pfx}"
+    local cymru_asn="" cymru_pfx="" cymru_cc="" cymru_rir="" cymru_date=""
+    if [[ -s "$sub_dir/cymru_orig_raw" ]]; then
+        IFS='|' read -r cymru_asn cymru_pfx cymru_cc cymru_rir cymru_date < <(
+            LC_ALL=C awk -F'\\|' '
+            {
+                gsub(/^[" \t]+|[" \t\r]+$/, "", $0)
+                n = split($0, f, "\\|")
+                if (n < 3) next
+                for (i = 1; i <= n; i++) gsub(/^[ \t]+|[ \t]+$/, "", f[i])
+                split(f[2], pf, "/")
+                plen = (pf[2] ~ /^[0-9]+$/ ? pf[2] + 0 : -1)
+                if (plen > best_plen) {
+                    best_plen = plen
+                    split(f[1], as_arr, " ")
+                    asn = as_arr[1]
+                    pfx = f[2]
+                    cc = toupper(f[3])
+                    rir = tolower(f[4])
+                    if (rir == "ripencc") rir = "RIPE"
+                    else if (rir != "") rir = toupper(rir)
+                    dt = (n >= 5 && f[5] ~ /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/ && f[5] !~ /^1970/ ? f[5] : "")
+                }
+            }
+            BEGIN { best_plen = -2 }
+            END { if (best_plen >= -1) printf "%s|%s|%s|%s|%s\n", asn, pfx, cc, rir, dt }' <"$sub_dir/cymru_orig_raw"
+        )
+    fi
+    [[ -z "$cur_asn" && "$cymru_asn" =~ ^[0-9]+$ ]] && cur_asn="$cymru_asn"
+    [[ -z "$bgp_pfx" && -n "$cymru_pfx" ]] && bgp_pfx="$cymru_pfx"
+    [[ -z "$rir_cc" && "$cymru_cc" =~ ^[A-Z]{2}$ ]] && rir_cc="$cymru_cc"
+
+    local final_rir="${rir_name:-${alloc_rir:-$cymru_rir}}"
+    local final_rir_pfx="${rir_pfx_1:-${alloc_pfx:-$cymru_pfx}}"
     local final_rir_date="$rir_date_1"
     if [[ -z "$final_rir_date" || ( -n "$alloc_date" && "$alloc_date" < "$final_rir_date" ) ]]; then
         final_rir_date="$alloc_date"
     fi
+    [[ -z "$final_rir_date" && -n "$cymru_date" ]] && final_rir_date="$cymru_date"
 
     # 2. Parse authoritative 5-RIR RDAP autnum
     if [[ -s "$sub_dir/rdap_as_raw" ]]; then
@@ -7564,6 +7765,7 @@ probe_authoritative_rir() {
         echo "rir_pfx=$final_rir_pfx"
         echo "rir_date=$final_rir_date"
         echo "rir_cc=$rir_cc"
+        echo "bgp_anycast=$(cat "$sub_dir/bgp_anycast" 2>/dev/null || echo 0)"
         [[ -f "$sub_dir/rdap_as" ]] && cat "$sub_dir/rdap_as"
         [[ -f "$sub_dir/rdap_ip" ]] && cat "$sub_dir/rdap_ip"
         [[ -f "$sub_dir/whois" ]] && cat "$sub_dir/whois"
@@ -10368,14 +10570,19 @@ inspect_ip() {
         [[ -n "$meta_cc" ]] && meta_name=$(iso2_to_display_name "$meta_cc")
     fi
 
-    # Native vs Broadcast (Authoritative RIR primary/subnet country vs actual GeoIP country)
-    local ippure_bcast ipforai_route ipforai_conf ipforai_ptr_only auth_status_chk is_native=1
-    ippure_bcast=$(kv_get "$dir/ippure" "is_bcast")
-    ipforai_route=$(kv_get "$dir/ipforai" "route_type")
-    ipforai_conf=$(kv_get "$dir/ipforai" "route_conf")
-    ipforai_ptr_only=$(kv_get "$dir/ipforai" "route_ptr_only")
-    auth_status_chk="$(kv_get "$dir/pfxhist" "rdap_type") $(kv_get "$dir/pfxhist" "w_status")"
-    is_native=$(resolve_is_native_ip "$cc" "$rir_cc" "$sub_reg_cc" "$reg_cc" "$auth_status_chk" "$ippure_bcast" "$ipforai_route" "$ipforai_conf" "$ipforai_ptr_only")
+    # Native vs Broadcast (Strictly authoritative 5-RIR delegation/RDAP/WHOIS + active BGP Anycast table;
+    # zero reliance on third-party broadcast flags such as IPPure or IPForAI)
+    local auth_status_chk bgp_anycast actual_geo_cc is_native=1
+    auth_status_chk="$(kv_get "$dir/pfxhist" "rdap_type") $(kv_get "$dir/pfxhist" "w_status") $(kv_get "$dir/pfxhist" "rdap_name") $(kv_get "$dir/pfxhist" "w_netname")"
+    bgp_anycast=$(kv_get "$dir/pfxhist" "bgp_anycast")
+    actual_geo_cc=$(resolve_consensus_geo_cc "$cc" \
+        "$(kv_get "$dir/ipinfo" "cc")" \
+        "$(kv_get "$dir/ipregistry" "cc")" \
+        "$(kv_get "$dir/scamalytics" "cc")" \
+        "$(kv_get "$dir/ipwhois" "cc")" \
+        "$(kv_get "$dir/ipapicom" "cc")" \
+        "$(kv_get "$dir/ipquery" "cc")")
+    is_native=$(resolve_is_native_ip "$actual_geo_cc" "$rir_cc" "$sub_reg_cc" "$auth_status_chk" "${bgp_anycast:-0}")
 
     local dual_isp ippure_res net_type
     dual_isp=$(kv_get "$dir/ipforai" "dual_isp")

@@ -305,12 +305,24 @@ rtt_mock=$(
 )
 [[ "$rtt_mock" == "6.5" ]] || { echo "FAIL: probe_tcp_port_ms DNS subtraction / IFS safety=$rtt_mock"; exit 1; }
 
-# Verify Native vs Broadcast/Anycast IP resolver (OVH *.eu PTR false-positive guard vs real Anycast)
-[[ "$(resolve_is_native_ip "FR" "FR" "FR" "FR" "ALLOCATED PA" "false" "anycast_likely" "medium" "true")" == "1" ]]  || { echo "FAIL: OVH .eu PTR must stay native"; exit 1; }
-[[ "$(resolve_is_native_ip "FR" "FR" "FR" "FR" "ALLOCATED PA" "false" "anycast_likely" "medium" "false")" == "1" ]] || { echo "FAIL: medium heuristic must not override RIR+IPPure"; exit 1; }
-[[ "$(resolve_is_native_ip "US" "US" "US" "US" "ALLOCATED" "false" "anycast_likely" "high" "false")" == "0" ]]      || { echo "FAIL: high-confidence BGP Anycast must be broadcast"; exit 1; }
-[[ "$(resolve_is_native_ip "FR" "FR" "FR" "FR" "ASSIGNED ANYCAST" "false" "native_likely" "high" "false")" == "0" ]] || { echo "FAIL: RIR ANYCAST must be broadcast"; exit 1; }
-[[ "$(resolve_is_native_ip "HK" "US" "US" "US" "ALLOCATED PA" "false" "native_likely" "medium" "false")" == "0" ]]  || { echo "FAIL: cross-country BGP broadcast"; exit 1; }
+# Verify pure RIR + BGP Anycast Native/Broadcast IP resolver (zero third-party IPPure/IPForAI reliance)
+sample_anycast_cidrs="1.1.1.0/24
+8.8.8.0/24
+104.16.0.0/13
+2606:4700:4700::/48"
+[[ "$(ip_in_cidr_list "8.8.8.8" <<<"$sample_anycast_cidrs")" == "1" ]]               || { echo "FAIL: 8.8.8.8 CIDR match"; exit 1; }
+[[ "$(ip_in_cidr_list "104.16.132.229" <<<"$sample_anycast_cidrs")" == "1" ]]        || { echo "FAIL: 104.16/13 CIDR match"; exit 1; }
+[[ "$(ip_in_cidr_list "5.196.83.10" <<<"$sample_anycast_cidrs")" == "0" ]]           || { echo "FAIL: OVH unicast must not match"; exit 1; }
+[[ "$(ip_in_cidr_list "2606:4700:4700::1111" <<<"$sample_anycast_cidrs")" == "1" ]]  || { echo "FAIL: IPv6 anycast CIDR match"; exit 1; }
+[[ "$(ip_in_cidr_list "2001:41d0:2:966b::1" <<<"$sample_anycast_cidrs")" == "0" ]]   || { echo "FAIL: OVH IPv6 unicast must not match"; exit 1; }
+[[ "$(build_cymru_origin_qname "5.196.83.10")" == "10.83.196.5.origin.asn.cymru.com" ]] || { echo "FAIL: Cymru v4 qname"; exit 1; }
+[[ "$(build_cymru_origin_qname "2001:41d0:2:966b::1")" == "1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.b.6.6.9.2.0.0.0.0.d.1.4.1.0.0.2.origin6.asn.cymru.com" ]] || { echo "FAIL: Cymru v6 qname"; exit 1; }
+[[ "$(resolve_consensus_geo_cc "US" "FR" "BE" "FR" "FR")" == "FR" ]]                 || { echo "FAIL: GeoIP consensus vote"; exit 1; }
+[[ "$(resolve_is_native_ip "FR" "FR" "FR" "ALLOCATED PA FR-OVH" "0")" == "1" ]]      || { echo "FAIL: OVH FR must be native"; exit 1; }
+[[ "$(resolve_is_native_ip "US" "US" "US" "ALLOCATED GOGL" "1")" == "0" ]]           || { echo "FAIL: BGP Anycast must be broadcast"; exit 1; }
+[[ "$(resolve_is_native_ip "FR" "FR" "FR" "ASSIGNED ANYCAST" "0")" == "0" ]]         || { echo "FAIL: RIR ANYCAST must be broadcast"; exit 1; }
+[[ "$(resolve_is_native_ip "HK" "US" "US" "ALLOCATED PA" "0")" == "0" ]]             || { echo "FAIL: cross-country BGP broadcast"; exit 1; }
+[[ "$(resolve_is_native_ip "JP" "HK" "SG" "ALLOCATED PA" "0")" == "0" ]]             || { echo "FAIL: subnet country mismatch"; exit 1; }
 
 cleanup_all
 [[ ! -e "$WORK_ROOT" ]] || { echo "FAIL: cleanup_all left WORK_ROOT behind"; exit 1; }

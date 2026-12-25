@@ -3,63 +3,74 @@
 #           FIO Multi-Block Disk I/O & Geekbench 5 CPU Benchmark
 # ==============================================================================
 
-HW_MOD_VERSION="v2026.12.24"
+HW_MOD_VERSION="v2026.12.25"
 
 # Embedded freestanding Linux x86_64 DRAM + Cache Ladder + Wakeup Jitter probe (tools/memprobe_tiny_x86_64.c)
 MEMPROBE_X86_64_GZ_B64='
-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
-R1F/d1FJY+3T6LXCHH/Tx6zTfwBHm5PvQDEAAA==
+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
+52Nt0/AqTo2/6TLr9B9GC8yTQDEAAA==
 '
+
+# Format MiB size into clean MiB / GiB label (e.g. 512MiB, 8.0GiB)
+fmt_fio_size_mb() {
+    local mb="${1:-0}"
+    LC_ALL=C awk -v m="$mb" 'BEGIN {
+        if (m + 0 <= 0) exit
+        if (m + 0 >= 1024) printf "%.1fGiB", (m + 0) / 1024.0
+        else printf "%.0fMiB", m + 0
+    }'
+}
 
 # Format bytes into human-readable IEC units (B/KB/MB/GB/TB/PB)
 fmt_iec_bytes() {
@@ -1109,6 +1120,29 @@ _list_kernel_disks() {
         done
     fi
 }
+# Classify block device media type accurately, preventing virtual block devices
+# (e.g. QEMU HARDDISK / VirtIO-SCSI / VMware PVSCSI / Hyper-V StorVSC / GCP / OCI with rotational=1)
+# from being falsely labeled as physical spinning HDDs.
+# Args: <bname> <rota> <vendor_model_str> <sysfs_dev_realpath>
+classify_disk_media_type() {
+    local bname="$1" rota="${2:-0}" full_m="${3:-}" dev_path="${4:-}"
+    local ml="${full_m,,}" pl="${dev_path,,}"
+    if [[ "$bname" == vd* || "$ml" == *"virtio"* ]]; then
+        printf 'VirtIO'
+    elif [[ "$bname" == sd* && "$pl" == *"/virtio"* ]]; then
+        printf 'VirtIO-SCSI'
+    elif [[ "$bname" == xvd* || "$pl" =~ (vmbus|hv_storvsc|vmw_pvscsi|/xen) ]] || \
+         [[ "$ml" =~ (qemu|vmware|virtual|vbox|virtualbox|msft|hyper-v|xen|bochs|persistentdisk|blockvolume|linode|google) ]]; then
+        printf 'vDisk'
+    elif [[ "$bname" == nvme* ]]; then
+        printf 'NVMe'
+    elif [[ "$rota" == "1" ]]; then
+        printf 'HDD'
+    else
+        printf 'SSD'
+    fi
+}
+
 # Collect all physical drives & SMART health (penetrates Direct NVMe/SATA/SAS + MegaRAID / HP SmartArray)
 collect_disks_smart() {
     local is_dedicated="$1" out_file="$2"
@@ -1120,7 +1154,7 @@ collect_disks_smart() {
     fi
 
     declare -A seen_serials=()
-    local name rota size_b dev model_sys vend_sys cap_fmt parsed
+    local name rota size_b dev model_sys vend_sys cap_fmt parsed dev_realpath
 
     # 1. Standard kernel block devices (NVMe / SATA / SAS / VirtIO)
     while read -r name rota size_b; do
@@ -1132,20 +1166,36 @@ collect_disks_smart() {
         cap_fmt=$(fmt_dec_bytes "$size_b")
         [[ -z "$cap_fmt" ]] && cap_fmt=$(fmt_iec_bytes "$size_b")
 
+        dev_realpath=""
+        [[ -e "/sys/block/$name/device" ]] && dev_realpath=$(readlink -f "/sys/block/$name/device" 2>/dev/null || true)
+
         local nvme_pcie=""
         if [[ "$name" == nvme* && -e "/sys/block/$name/device" ]]; then
             IFS='|' read -r nvme_pcie _ _ <<<"$(read_pci_link_info "/sys/block/$name/device")"
         fi
 
-        if [[ -n "$smart_bin" && $(id -u) -eq 0 ]]; then
+        model_sys=""
+        vend_sys=""
+        [[ -r "/sys/block/$name/device/vendor" ]] && vend_sys=$(clean_dmi_str "$(cat "/sys/block/$name/device/vendor" 2>/dev/null)")
+        [[ -r "/sys/block/$name/device/model" ]] && model_sys=$(clean_dmi_str "$(cat "/sys/block/$name/device/model" 2>/dev/null)")
+        [[ "$vend_sys" == "ATA" ]] && vend_sys=""
+        if [[ -n "$vend_sys" && -n "$model_sys" && "${model_sys,,}" == "${vend_sys,,}"* ]]; then
+            vend_sys=""
+        fi
+        local full_m="${vend_sys}${vend_sys:+ }${model_sys}"
+        full_m=$(printf '%s' "$full_m" | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//')
+        local pre_media
+        pre_media=$(classify_disk_media_type "$name" "$rota" "$full_m" "$dev_realpath")
+
+        if [[ -n "$smart_bin" && $(id -u) -eq 0 && ! "$pre_media" =~ ^(VirtIO|VirtIO-SCSI|vDisk)$ ]]; then
             local s_txt
             s_txt=$("$smart_bin" -a "$dev" 2>/dev/null || true)
             # OVH and several bare-metal providers ship drives with ATA SMART Disabled by default; enable it cleanly
             if [[ -n "$s_txt" ]] && grep -qiE 'SMART support is:[[:space:]]*Disabled|SMART Disabled\. Use option -s' <<<"$s_txt"; then
                 s_txt=$("$smart_bin" -s on -a "$dev" 2>/dev/null || printf '%s' "$s_txt")
             fi
-            # Skip pure virtual QEMU/VirtIO/VMware block stubs or hardware RAID logical volumes
-            if [[ -n "$s_txt" ]] && ! grep -qiE 'QEMU HARDDISK|VirtIO|Virtual disk|LOGICAL VOLUME|PERC H[0-9]|MR9[0-9]{3}' <<<"$s_txt"; then
+            # Skip pure virtual QEMU/VirtIO/VMware/Hyper-V/VBox/GCP/OCI block stubs or hardware RAID logical volumes
+            if [[ -n "$s_txt" ]] && ! grep -qiE 'QEMU|VirtIO|VBOX HARDDISK|VirtualBox|VMware|Virtual [SD]|Virtual disk|Msft|PersistentDisk|BlockVolume|Xen|Bochs|LOGICAL VOLUME|VIRTUAL DRIVE|PERC H[0-9]|MR9[0-9]{3}' <<<"$s_txt"; then
                 parsed=$(parse_smartctl_text "$name" "$rota" "$size_b" "$s_txt")
                 local p_media p_model p_cap p_ser p_hlth p_life p_tmp p_poh p_cyc p_rb p_wb p_def p_ext
                 IFS='|' read -r p_media p_model p_cap p_ser p_hlth p_life p_tmp p_poh p_cyc p_rb p_wb p_def p_ext <<<"$parsed"
@@ -1166,22 +1216,8 @@ collect_disks_smart() {
             fi
         fi
 
-        # Fallback to sysfs device info when smartctl is unavailable or virtual disk
-        model_sys=""
-        vend_sys=""
-        [[ -r "/sys/block/$name/device/vendor" ]] && vend_sys=$(clean_dmi_str "$(cat "/sys/block/$name/device/vendor" 2>/dev/null)")
-        [[ -r "/sys/block/$name/device/model" ]] && model_sys=$(clean_dmi_str "$(cat "/sys/block/$name/device/model" 2>/dev/null)")
-        [[ "$vend_sys" == "ATA" ]] && vend_sys=""
-        if [[ -n "$vend_sys" && -n "$model_sys" && "${model_sys,,}" == "${vend_sys,,}"* ]]; then
-            vend_sys=""
-        fi
-        local full_m="${vend_sys}${vend_sys:+ }${model_sys}"
-        full_m=$(printf '%s' "$full_m" | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//')
-        local m_type="SSD"
-        [[ "$name" == nvme* ]] && m_type="NVMe"
-        [[ "$rota" == "1" ]] && m_type="HDD"
-        [[ "${full_m,,}" == *"virtio"* || "$name" == vd* ]] && m_type="VirtIO"
-        printf '%s|%s|%s|%s|||||||0|0|0|%s\n' "$name" "$m_type" "${full_m:-Virtual Disk}" "$cap_fmt" "$nvme_pcie" >>"$out_file"
+        # Fallback to sysfs & bus-aware classification when smartctl is unavailable or device is virtual
+        printf '%s|%s|%s|%s|||||||0|0|0|%s\n' "$name" "$pre_media" "${full_m:-Virtual Disk}" "$cap_fmt" "$nvme_pcie" >>"$out_file"
     done < <(_list_kernel_disks)
 
     # 2. Hardware RAID Controller Passthrough (MegaRAID / HP SmartArray cciss via smartctl --scan-open)
@@ -1216,6 +1252,7 @@ run_memory_benchmark() {
     IFS='|' read -r _ live_av _ _ <<<"$(read_live_mem_kb)"
     ((live_av > 0)) && avail_kb=$live_av
 
+    # Adaptive physical RAM working set (2 buffers = 2 * mb total RAM touched; penetrates large L3 caches & KSM/Zswap)
     local mb=128
     if ((avail_kb > 0 && avail_kb < 131072)); then
         mb=16
@@ -1223,6 +1260,12 @@ run_memory_benchmark() {
         mb=32
     elif ((avail_kb > 0 && avail_kb < 524288)); then
         mb=64
+    elif ((avail_kb >= 8388608)); then
+        mb=1024
+    elif ((avail_kb >= 4194304)); then
+        mb=512
+    elif ((avail_kb >= 1572864)); then
+        mb=256
     fi
 
     local res="" method=""
@@ -1273,11 +1316,17 @@ static double chase(uint64_t*a,uint32_t*pm,size_t sp,size_t st,volatile uint64_t
 }
 static int cmp_d(const void*x,const void*y){double a=*(const double*)x,b=*(const double*)y;return (a>b)-(a<b);}
 int main(int c,char**v){
-    size_t mb=(c>1&&atol(v[1])>=16)?(size_t)atol(v[1]):128,b=mb*1048576ULL,w=b/8;
+    size_t mb=(c>1&&atol(v[1])>=16&&atol(v[1])<=2048)?(size_t)atol(v[1]):128,b=mb*1048576ULL,w=b/8;
     uint64_t *a=malloc(b),*d=malloc(b); if(!a||!d) return 1;
-    memset(a,0x5A,b); memset(d,0xA5,b);
+    uint64_t rng=0x9E3779B97F4A7C15ULL^(uint64_t)b;
+    for(size_t i=0;i<w;i+=4){
+        rng^=rng>>12;rng^=rng<<25;rng^=rng>>27;
+        uint64_t r1=rng*0x2545F4914F6CDD1DULL,r2=r1^((uint64_t)i*0xBF58476D1CE4E5B9ULL);
+        a[i]=r1;a[i+1]=~r2;a[i+2]=r1^0xA5A55A5AA5A55A5AULL;a[i+3]=r2+(uint64_t)i;
+        d[i]=~r1;d[i+1]=r2;d[i+2]=r2^0x5A5AA5A55A5AA5A5ULL;d[i+3]=r1+(uint64_t)i;
+    }
     uint64_t t0=now_ns(),dt=0; size_t p=0;
-    do{volatile uint64_t*q=a;uint64_t x=0x123456789ABCDEF0ULL+p;for(size_t i=0;i<w;i+=4){q[i]=x;q[i+1]=x;q[i+2]=x;q[i+3]=x;}p++;dt=now_ns()-t0;}while(dt<650000000ULL&&p<64);
+    do{volatile uint64_t*q=a;uint64_t x=0x123456789ABCDEF0ULL+p*0x9E3779B97F4A7C15ULL;for(size_t i=0;i<w;i+=4){uint64_t m=x^(uint64_t)i;q[i]=m;q[i+1]=~m;q[i+2]=m+0x55AA55AA55AA55AAULL;q[i+3]=m^0xAA55AA55AA55AA55ULL;}p++;dt=now_ns()-t0;}while(dt<650000000ULL&&p<64);
     double wm=(mb*p*1e9)/(dt?dt:1);
     t0=now_ns();p=0;volatile uint64_t sk=0;
     do{uint64_t s0=0,s1=0,s2=0,s3=0;for(size_t i=0;i<w;i+=4){s0+=a[i];s1+=a[i+1];s2+=a[i+2];s3+=a[i+3];}sk^=(s0+s1+s2+s3);p++;dt=now_ns()-t0;}while(dt<650000000ULL&&p<64);
@@ -1285,7 +1334,7 @@ int main(int c,char**v){
     t0=now_ns();p=0;
     do{memcpy(d,a,b);a[p%w]^=sk;p++;dt=now_ns()-t0;}while(dt<650000000ULL&&p<64);
     double cm=(mb*p*1e9)/(dt?dt:1);
-    size_t dmb=mb>=64?64:mb,l3mb=mb>=8?8:mb,nn=(dmb*1048576ULL)/64;
+    size_t dmb=(mb>=256?256:(mb>=128?128:(mb>=64?64:mb))),l3mb=mb>=8?8:mb,nn=(dmb*1048576ULL)/64;
     uint32_t*pm=malloc(nn*4);
     double l1=chase(a,pm,16384ULL,16000000ULL,&sk);
     double l2=chase(a,pm,262144ULL,10000000ULL,&sk);
@@ -1324,12 +1373,20 @@ CEOF
     # Tier 4: Python3 ctypes libc SIMD memset/memmove + wakeup jitter fallback
     if [[ -z "$res" ]] && command -v python3 >/dev/null 2>&1; then
         res=$( (echo 600 >/proc/self/oom_score_adj 2>/dev/null || true; exec python3 -B - "$mb") 2>/dev/null <<'PYEOF' || true
-import ctypes, sys, time
+import ctypes, os, sys, time
 mb = int(sys.argv[1]) if len(sys.argv) > 1 else 64
 sz = mb * 1024 * 1024
 a = (ctypes.c_char * sz)()
 b = (ctypes.c_char * sz)()
 pa, pb = ctypes.addressof(a), ctypes.addressof(b)
+seed = os.urandom(65536)
+ps = ctypes.c_char_p(seed)
+for off in range(0, sz, 65536):
+    chunk = min(65536, sz - off)
+    ctypes.memmove(pa + off, ps, chunk)
+    ctypes.memmove(pb + off, ps, chunk)
+    a[off] = off & 0xff
+    b[off] = (off ^ 0xa5) & 0xff
 t0 = time.monotonic(); p = 0
 while time.monotonic() - t0 < 0.6 and p < 64:
     ctypes.memset(pa, (p + 0x5a) & 0xff, sz); p += 1
@@ -1361,6 +1418,7 @@ PYEOF
     {
         printf 'method=%s\n' "$method"
         printf 'buffer_mb=%s\n' "$mb"
+        printf 'working_set_mb=%s\n' "$((mb * 2))"
         printf 'write_mbs=%s\n' "$w_mbs"
         printf 'read_mbs=%s\n' "$r_mbs"
         printf 'copy_mbs=%s\n' "$c_mbs"
@@ -1413,32 +1471,258 @@ inspect_block_queue_features() {
 }
 
 # ==============================================================================
-# FIO Daily-Realistic 4-Scenario Disk I/O Benchmark (+ Burst QoS & TRIM Check)
-#   1) r4k_qd1  : 4K RandRead QD1       (single-thread OS/DB random read latency)
-#   2) w4k_qd1  : 4K RandWrite QD1      (single-thread unbuffered random write)
-#   3) rw4k_qd16: 4K Mix 70/30 QD16     (daily multi-service 7:3 R/W + burst QoS scan)
-#   4) seq1m_qd8: 1M SeqRW 50/50 QD8    (sustained large-file sequential throughput)
+# Multi-Disk Deduplicated FIO 4-Scenario Disk I/O Benchmark (Up to 8 GiB Real-Disk Commit)
+#   - Deduplicates mounted partitions by underlying physical leaf block device(s) / ZFS pool
+#   - Adaptive file sizing up to 8 GiB (>= 14 GiB free + fast write pre-probe)
+#   - Double HDD / Stone-Disk protection (SMART/sysfs pre-check + 1s write-speed circuit breaker)
+#   - Enforces --end_fsync=1 on write workloads & Btrfs NOCOW (+C) for true disk commit speed
 # ==============================================================================
-run_fio_or_dd_benchmark() {
-    local out_file="$1"
-    local test_dir="$WORK_ROOT"
-    local part_dev="" part_fs="" part_mnt="" free_kb=0
-    read -r part_dev part_fs free_kb part_mnt < <(df -PTk "$test_dir" 2>/dev/null | awk 'NR==2 {print $1, $2, $5, $7}')
-    [[ "$free_kb" =~ ^[0-9]+$ ]] || free_kb=0
 
-    # Never benchmark tmpfs/ramfs (e.g. Debian 13 mounts /tmp as tmpfs RAM disk!) or tiny partitions
-    if [[ "$part_fs" =~ ^(tmpfs|ramfs|devtmpfs)$ ]] || ((free_kb < 327680)); then
-        local cand_d c_dev c_fs c_kb c_mnt
-        for cand_d in "/var/tmp" "${ORIG_HOME:-}" "/"; do
-            [[ -n "$cand_d" && -d "$cand_d" && -w "$cand_d" ]] || continue
-            read -r c_dev c_fs c_kb c_mnt < <(df -PTk "$cand_d" 2>/dev/null | awk 'NR==2 {print $1, $2, $5, $7}')
-            if [[ ! "$c_fs" =~ ^(tmpfs|ramfs|devtmpfs)$ && "$c_kb" =~ ^[0-9]+$ ]] && ((c_kb >= 200000)); then
-                test_dir="$cand_d"
-                part_dev="$c_dev"; part_fs="$c_fs"; free_kb="$c_kb"; part_mnt="$c_mnt"
-                break
-            fi
-        done
+# Compute adaptive FIO test file size (MiB) from free KiB, HDD flag, pre-probe write MB/s, live RAM KiB & O_DIRECT flag
+compute_adaptive_fio_size_mb() {
+    local avail_kb="${1:-0}" is_hdd="${2:-0}" probe_w_mbs="${3:-0}" live_ram_kb="${4:-0}" direct_flag="${5:-1}"
+    [[ "$avail_kb" =~ ^[0-9]+$ ]] || avail_kb=0
+    [[ "$live_ram_kb" =~ ^[0-9]+$ ]] || live_ram_kb=0
+
+    # When O_DIRECT is unavailable on low-RAM containers (<384 MiB free), keep buffered file at 256 MiB to prevent PageCache OOM
+    if [[ "$direct_flag" == "0" ]] && ((live_ram_kb > 0 && live_ram_kb < 393216)); then
+        printf '256'
+        return 0
     fi
+
+    # Physical HDD protection: never allocate multi-GiB files on spinning rust
+    if [[ "$is_hdd" == "1" ]]; then
+        if ((avail_kb >= 1572864)) && LC_ALL=C awk -v w="${probe_w_mbs:-0}" 'BEGIN { exit !(w + 0 >= 90.0) }'; then
+            printf '512'
+        else
+            printf '256'
+        fi
+        return 0
+    fi
+
+    # Practical free-space ceiling (~55-60% max ratio with >= 1.2 - 6.0 GiB guaranteed free headroom)
+    local space_cap=256
+    if ((avail_kb >= 14680064)); then
+        space_cap=8192
+    elif ((avail_kb >= 7864320)); then
+        space_cap=4096
+    elif ((avail_kb >= 4194304)); then
+        space_cap=2048
+    elif ((avail_kb >= 2306867)); then
+        space_cap=1024
+    elif ((avail_kb >= 1153433)); then
+        space_cap=512
+    fi
+
+    # Speed-gated ceiling from 1s real-commit pre-probe (prevents 60s file-layout stalls on stone-disk VPSes)
+    local speed_cap="$space_cap"
+    if LC_ALL=C awk -v w="${probe_w_mbs:-0}" 'BEGIN { exit !(w + 0 > 0) }'; then
+        speed_cap=$(LC_ALL=C awk -v w="$probe_w_mbs" 'BEGIN {
+            v = w + 0
+            if (v < 70.0) print 256
+            else if (v < 140.0) print 1024
+            else if (v < 300.0) print 2048
+            else if (v < 700.0) print 4096
+            else print 8192
+        }')
+    fi
+
+    if ((speed_cap < space_cap)); then
+        printf '%d' "$speed_cap"
+    else
+        printf '%d' "$space_cap"
+    fi
+}
+
+# Resolve underlying physical leaf block device(s) & HDD flag for a mounted partition/dataset
+# Output: storage_group_key|media_tag|is_hdd(0|1)
+_resolve_mount_storage_group() {
+    local part_dev="$1" part_fs="$2" disks_file="${3:-}"
+    if [[ "$part_fs" == "zfs" && "$part_dev" != /dev/* ]]; then
+        local pool="${part_dev%%/*}"
+        printf 'zfs:%s|ZFS|0\n' "${pool:-zfs}"
+        return 0
+    fi
+    if [[ "$part_dev" != /dev/* ]]; then
+        printf 'fs:%s|%s|0\n' "${part_fs:-fs}" "${part_fs^^}"
+        return 0
+    fi
+
+    local real_dev kname
+    real_dev=$(readlink -f "$part_dev" 2>/dev/null || printf '%s' "$part_dev")
+    kname="${real_dev#/dev/}"
+
+    # Walk /sys/class/block/<kname>/slaves recursively to leaf disks (handles LVM dm-*, LUKS, mdadm)
+    local -a queue=("$kname") leaves=()
+    local -A visited=()
+    local cur sl sname pk
+    while ((${#queue[@]} > 0)); do
+        cur="${queue[0]}"
+        queue=("${queue[@]:1}")
+        [[ -z "$cur" || -n "${visited[$cur]:-}" ]] && continue
+        visited["$cur"]=1
+
+        local has_slave=0
+        if [[ -d "/sys/class/block/$cur/slaves" ]]; then
+            for sl in "/sys/class/block/$cur/slaves"/*; do
+                [[ -e "$sl" ]] || continue
+                sname="${sl##*/}"
+                queue+=("$sname")
+                has_slave=1
+            done
+        fi
+        ((has_slave == 1)) && continue
+
+        # Strip partition suffix to base kernel disk
+        pk=""
+        if [[ -r "/sys/class/block/$cur/partition" ]]; then
+            local pdir
+            pdir=$(readlink -f "/sys/class/block/$cur" 2>/dev/null || true)
+            pdir="${pdir%/*}"
+            pk="${pdir##*/}"
+        fi
+        if [[ -z "$pk" || ! -d "/sys/block/$pk" ]]; then
+            if [[ "$cur" =~ ^(nvme[0-9]+n[0-9]+)p[0-9]+$ ]]; then
+                pk="${BASH_REMATCH[1]}"
+            elif [[ "$cur" =~ ^(mmcblk[0-9]+)p[0-9]+$ ]]; then
+                pk="${BASH_REMATCH[1]}"
+            elif [[ "$cur" =~ ^([a-z]+)([0-9]+)$ && "${BASH_REMATCH[1]}" != "md" && "${BASH_REMATCH[1]}" != "dm" ]]; then
+                pk="${BASH_REMATCH[1]}"
+            else
+                pk="$cur"
+            fi
+        fi
+        leaves+=("$pk")
+    done
+
+    ((${#leaves[@]} == 0)) && leaves=("$kname")
+    local -a sorted_leaves=()
+    mapfile -t sorted_leaves < <(printf '%s\n' "${leaves[@]}" | LC_ALL=C sort -u)
+
+    local grp_key="" is_hdd=0 media_tag="" lf d_med
+    for lf in "${sorted_leaves[@]}"; do
+        grp_key+="${grp_key:++}${lf}"
+        d_med=""
+        if [[ -n "$disks_file" && -s "$disks_file" ]]; then
+            d_med=$(awk -F'|' -v d="$lf" '$1 == d {print $2; exit}' "$disks_file")
+        fi
+        if [[ -z "$d_med" && -d "/sys/block/$lf" ]]; then
+            local lr=0 lv="" lm="" lp=""
+            [[ -r "/sys/block/$lf/queue/rotational" ]] && lr=$(cat "/sys/block/$lf/queue/rotational" 2>/dev/null || echo 0)
+            [[ -r "/sys/block/$lf/device/vendor" ]] && lv=$(clean_dmi_str "$(cat "/sys/block/$lf/device/vendor" 2>/dev/null)")
+            [[ -r "/sys/block/$lf/device/model" ]] && lm=$(clean_dmi_str "$(cat "/sys/block/$lf/device/model" 2>/dev/null)")
+            [[ -e "/sys/block/$lf/device" ]] && lp=$(readlink -f "/sys/block/$lf/device" 2>/dev/null || true)
+            d_med=$(classify_disk_media_type "$lf" "$lr" "${lv}${lv:+ }${lm}" "$lp")
+        fi
+        [[ "$d_med" == "HDD" || "$d_med" == "SAS-HDD" ]] && is_hdd=1
+        [[ -z "$media_tag" && -n "$d_med" ]] && media_tag="$d_med"
+    done
+    ((${#sorted_leaves[@]} > 1)) && media_tag="RAID${media_tag:+/$media_tag}"
+    printf '%s|%s|%d\n' "${grp_key:-$kname}" "${media_tag:-Disk}" "$is_hdd"
+}
+
+# Discover up to 4 independent physical disk / storage-pool benchmark targets (primary system disk first)
+# Output lines: test_dir|part_dev|part_fs|avail_kb|part_mnt|grp_key|media_tag|is_hdd
+discover_fio_targets() {
+    local disks_file="${1:-}"
+    local -a targets=()
+    local -A used_leaves=()
+
+    _mark_group_leaves() {
+        local gk="$1" tok
+        gk="${gk#zfs:}"; gk="${gk#fs:}"
+        local IFS='+'
+        for tok in $gk; do
+            [[ -n "$tok" ]] && used_leaves["$tok"]=1
+        done
+    }
+    _group_overlaps() {
+        local gk="$1" tok
+        if [[ "$gk" == zfs:* || "$gk" == fs:* ]]; then
+            [[ -n "${used_leaves[$gk]:-}" ]] && return 0 || return 1
+        fi
+        local IFS='+'
+        for tok in $gk; do
+            [[ -n "$tok" && -n "${used_leaves[$tok]:-}" ]] && return 0
+        done
+        return 1
+    }
+
+    # 1. Primary target (system/workspace real disk)
+    local p_dir="" p_dev="" p_fs="" p_kb=0 p_mnt="" cand_d c_dev c_fs c_kb c_mnt
+    for cand_d in "$WORK_ROOT" "/var/tmp" "${ORIG_HOME:-}" "/"; do
+        [[ -n "$cand_d" && -d "$cand_d" && -w "$cand_d" ]] || continue
+        read -r c_dev c_fs c_kb c_mnt < <(df -PTk "$cand_d" 2>/dev/null | awk 'NR==2 {print $1, $2, $5, $7}')
+        [[ "$c_kb" =~ ^[0-9]+$ ]] || c_kb=0
+        if [[ ! "$c_fs" =~ ^(tmpfs|ramfs|devtmpfs|squashfs|iso9660|proc|sysfs)$ ]] && ((c_kb >= 200000)); then
+            p_dir="$cand_d"; p_dev="$c_dev"; p_fs="$c_fs"; p_kb="$c_kb"; p_mnt="$c_mnt"
+            break
+        fi
+    done
+    if [[ -z "$p_dir" ]]; then
+        read -r p_dev p_fs p_kb p_mnt < <(df -PTk "$WORK_ROOT" 2>/dev/null | awk 'NR==2 {print $1, $2, $5, $7}')
+        [[ "$p_kb" =~ ^[0-9]+$ ]] || p_kb=0
+        p_dir="$WORK_ROOT"
+    fi
+    local p_grp p_med p_hdd
+    IFS='|' read -r p_grp p_med p_hdd <<<"$(_resolve_mount_storage_group "$p_dev" "$p_fs" "$disks_file")"
+    targets+=("${p_dir}|${p_dev}|${p_fs}|${p_kb}|${p_mnt}|${p_grp}|${p_med}|${p_hdd}")
+    if [[ "$p_grp" == zfs:* || "$p_grp" == fs:* ]]; then
+        used_leaves["$p_grp"]=1
+    else
+        _mark_group_leaves "$p_grp"
+    fi
+
+    # 2. Additional mounted local persistent disks/pools (deduplicated by physical leaf drives, sorted by free space desc)
+    local -A rw_mounts=()
+    if [[ -r /proc/mounts ]]; then
+        local m_pt m_opts _
+        while read -r _ m_pt _ m_opts _; do
+            [[ ",${m_opts}," == *",rw,"* ]] && rw_mounts["$m_pt"]=1
+        done </proc/mounts
+    fi
+
+    local -a extra_cands=()
+    while IFS='|' read -r c_kb c_dev c_fs c_mnt; do
+        [[ -n "$c_mnt" && "$c_kb" =~ ^[0-9]+$ ]] || continue
+        ((c_kb >= 524288)) || continue
+        [[ "$c_fs" =~ ^(ext2|ext3|ext4|xfs|btrfs|zfs|f2fs|jfs|ntfs|exfat|vfat)$ ]] || continue
+        case "$c_mnt" in
+            /boot|/boot/*|/efi|/efi/*|/snap/*|/run/*|/proc/*|/sys/*|/dev/*|*/docker/*|*/containerd/*|*/kubelet/*) continue ;;
+        esac
+        if ((${#rw_mounts[@]} > 0)) && [[ -z "${rw_mounts[$c_mnt]:-}" ]]; then
+            continue
+        fi
+        [[ -d "$c_mnt" && -w "$c_mnt" ]] || continue
+        extra_cands+=("${c_kb}|${c_dev}|${c_fs}|${c_mnt}")
+    done < <(df -PTk 2>/dev/null | awk 'NR>1 && NF>=7 {print $5 "|" $1 "|" $2 "|" $7}' | LC_ALL=C sort -t'|' -k1,1nr)
+
+    local ec e_grp e_med e_hdd t_dir
+    for ec in "${extra_cands[@]}"; do
+        ((${#targets[@]} >= 4)) && break
+        IFS='|' read -r c_kb c_dev c_fs c_mnt <<<"$ec"
+        IFS='|' read -r e_grp e_med e_hdd <<<"$(_resolve_mount_storage_group "$c_dev" "$c_fs" "$disks_file")"
+        _group_overlaps "$e_grp" && continue
+        t_dir="$c_mnt"
+        if [[ "$c_mnt" == "/" && -d "/var/tmp" && -w "/var/tmp" ]]; then
+            local vt_mnt
+            vt_mnt=$(df -PTk /var/tmp 2>/dev/null | awk 'NR==2 {print $7}')
+            [[ "$vt_mnt" == "/" ]] && t_dir="/var/tmp"
+        fi
+        targets+=("${t_dir}|${c_dev}|${c_fs}|${c_kb}|${c_mnt}|${e_grp}|${e_med}|${e_hdd}")
+        if [[ "$e_grp" == zfs:* || "$e_grp" == fs:* ]]; then
+            used_leaves["$e_grp"]=1
+        else
+            _mark_group_leaves "$e_grp"
+        fi
+    done
+
+    printf '%s\n' "${targets[@]}"
+}
+
+run_fio_single_target() {
+    local test_dir="$1" part_dev="$2" part_fs="$3" free_kb="$4" part_mnt="$5" grp_key="$6" media_tag="$7" is_hdd="$8" out_file="$9"
+    [[ "$free_kb" =~ ^[0-9]+$ ]] || free_kb=0
 
     local trim_ok="-1" io_sched=""
     IFS='|' read -r trim_ok io_sched <<<"$(inspect_block_queue_features "$part_dev")"
@@ -1448,6 +1732,9 @@ run_fio_or_dd_benchmark() {
             printf 'engine=skipped\n'
             printf 'reason=low_disk_space\n'
             printf 'partition=%s\n' "$part_dev"
+            printf 'disk_group=%s\n' "$grp_key"
+            printf 'media_tag=%s\n' "$media_tag"
+            printf 'is_hdd=%s\n' "$is_hdd"
             printf 'fstype=%s\n' "$part_fs"
             printf 'mount=%s\n' "$part_mnt"
             printf 'trim_ok=%s\n' "$trim_ok"
@@ -1459,28 +1746,16 @@ run_fio_or_dd_benchmark() {
     local live_fio_av=0
     IFS='|' read -r _ live_fio_av _ _ <<<"$(read_live_mem_kb)"
 
-    # Adaptive test file size: 1024M (>=3GB free), 512M (>=1.2GB free), else 256M (clamped on <256MB RAM)
-    local size_mb=256
-    if ((live_fio_av > 0 && live_fio_av < 262144)); then
-        size_mb=256
-    elif ((free_kb >= 3145728)); then
-        size_mb=1024
-    elif ((free_kb >= 1258291)); then
-        size_mb=512
-    fi
-
     local fio_bin=""
     fio_bin=$(resolve_fio_bin 2>/dev/null || true)
 
     if [[ -n "$fio_bin" ]]; then
-        local tf="$test_dir/.sdp_fio_$$.tmp"
+        local tf="${test_dir%/}/.sdp_fio_$$_${RANDOM}.tmp"
         ACTIVE_TEMP_FILES+=("$tf")
-        local direct_flag=1
-        # ZFS / tmpfs / overlayfs sometimes reject O_DIRECT; test 4M probe first
-        if ! HOME="$WORK_ROOT/home" "$fio_bin" --name=probe --filename="$tf" --rw=write --bs=1M --size=4M --direct=1 --ioengine=psync >/dev/null 2>&1; then
-            direct_flag=0
+        : >"$tf" 2>/dev/null || true
+        if [[ "$part_fs" == "btrfs" ]] && command -v chattr >/dev/null 2>&1; then
+            chattr +C "$tf" 2>/dev/null || true
         fi
-        rm -f "$tf" 2>/dev/null || true
 
         local io_eng="libaio"
         local qd_mix=16 qd_seq=8
@@ -1492,35 +1767,80 @@ run_fio_or_dd_benchmark() {
             qd_mix=1; qd_seq=1
         fi
 
+        # 1-second O_DIRECT + Real-Commit Write Speed Pre-Probe (gates 8 GiB expansion & catches stone-disk HDD mothers)
+        local direct_flag=1 probe_mb=128 probe_out="" probe_w_kbs=0 probe_w_mbs="0"
+        ((is_hdd == 1 || free_kb < 524288)) && probe_mb=64
+        probe_out=$( (echo 600 >/proc/self/oom_score_adj 2>/dev/null || true; HOME="$WORK_ROOT/home" exec "$fio_bin" \
+            --name=preprobe --filename="$tf" --ioengine="$io_eng" --rw=write --bs=1m --iodepth=4 \
+            --size="${probe_mb}M" --runtime=1 --time_based --end_fsync=1 --direct=1 \
+            --output-format=json) 2>/dev/null || true )
+        if [[ -n "$probe_out" && "$probe_out" == *"\"jobs\""* ]]; then
+            probe_w_kbs=$(jq -r '(.jobs[0].write.bw // 0)' <<<"$probe_out" 2>/dev/null || echo 0)
+        fi
+        if ! LC_ALL=C awk -v k="${probe_w_kbs:-0}" 'BEGIN { exit !(k + 0 > 0) }'; then
+            direct_flag=0
+            rm -f "$tf" 2>/dev/null || true
+            : >"$tf" 2>/dev/null || true
+            [[ "$part_fs" == "btrfs" ]] && command -v chattr >/dev/null 2>&1 && chattr +C "$tf" 2>/dev/null || true
+            probe_out=$( (echo 600 >/proc/self/oom_score_adj 2>/dev/null || true; HOME="$WORK_ROOT/home" exec "$fio_bin" \
+                --name=preprobe --filename="$tf" --ioengine="$io_eng" --rw=write --bs=1m --iodepth=2 \
+                --size="${probe_mb}M" --runtime=1 --time_based --end_fsync=1 --direct=0 \
+                --output-format=json) 2>/dev/null || true )
+            if [[ -n "$probe_out" && "$probe_out" == *"\"jobs\""* ]]; then
+                probe_w_kbs=$(jq -r '(.jobs[0].write.bw // 0)' <<<"$probe_out" 2>/dev/null || echo 0)
+            fi
+        fi
+        probe_w_mbs=$(LC_ALL=C awk -v k="${probe_w_kbs:-0}" 'BEGIN { printf "%.1f", (k + 0) / 1024.0 }')
+        rm -f "$tf" 2>/dev/null || true
+
+        local size_mb
+        size_mb=$(compute_adaptive_fio_size_mb "$free_kb" "$is_hdd" "$probe_w_mbs" "$live_fio_av" "$direct_flag")
+
+        : >"$tf" 2>/dev/null || true
+        if [[ "$part_fs" == "btrfs" ]] && command -v chattr >/dev/null 2>&1; then
+            chattr +C "$tf" 2>/dev/null || true
+        fi
+
+        local rt_4k=4 rt_seq=4
+        if ((is_hdd == 1 || size_mb <= 256)); then
+            rt_4k=3; rt_seq=3
+        elif ((size_mb >= 2048)); then
+            rt_4k=4; rt_seq=5
+        fi
+
         local fio_ok=0 burst_qos=0 burst_peak="" burst_floor=""
         {
             printf 'engine=fio\n'
             printf 'partition=%s\n' "$part_dev"
+            printf 'disk_group=%s\n' "$grp_key"
+            printf 'media_tag=%s\n' "$media_tag"
+            printf 'is_hdd=%s\n' "$is_hdd"
             printf 'fstype=%s\n' "$part_fs"
             printf 'mount=%s\n' "$part_mnt"
             printf 'size_mb=%s\n' "$size_mb"
+            printf 'probe_write_mbs=%s\n' "$probe_w_mbs"
             printf 'direct=%s\n' "$direct_flag"
             printf 'trim_ok=%s\n' "$trim_ok"
             printf 'io_sched=%s\n' "$io_sched"
         } >"$out_file"
 
-        local job1_mb=$((size_mb > 256 ? 256 : size_mb))
-        local job2_mb=$((size_mb > 512 ? 512 : size_mb))
-
+        # Execute seq1m_qd8 first so $tf is sequentially laid out across the full ${size_mb}M span with
+        # non-zero LFSR pseudo-random data once, then reused by r4k_qd1, w4k_qd1 & rw4k_qd16!
         local -a fio_specs=(
-            "r4k_qd1|randread|4k|1|1|0|${job1_mb}"
-            "w4k_qd1|randwrite|4k|1|1|0|${job1_mb}"
-            "rw4k_qd16|randrw|4k|${qd_mix}|1|70|${job2_mb}"
-            "seq1m_qd8|rw|1m|${qd_seq}|1|50|${job2_mb}"
+            "seq1m_qd8|rw|1m|${qd_seq}|1|50|${size_mb}|${rt_seq}|1"
+            "r4k_qd1|randread|4k|1|1|0|${size_mb}|${rt_4k}|0"
+            "w4k_qd1|randwrite|4k|1|1|0|${size_mb}|${rt_4k}|1"
+            "rw4k_qd16|randrw|4k|${qd_mix}|1|70|${size_mb}|${rt_4k}|1"
         )
-        local spec sc_key sc_rw sc_bs sc_qd sc_nj sc_mix sc_mb
+        local spec sc_key sc_rw sc_bs sc_qd sc_nj sc_mix sc_mb sc_rt sc_fsync
         local j_out r_kbs w_kbs r_iops w_iops r_lat_us w_lat_us imax imin isamp
         for spec in "${fio_specs[@]}"; do
-            IFS='|' read -r sc_key sc_rw sc_bs sc_qd sc_nj sc_mix sc_mb <<<"$spec"
+            IFS='|' read -r sc_key sc_rw sc_bs sc_qd sc_nj sc_mix sc_mb sc_rt sc_fsync <<<"$spec"
             local -a f_args=(
                 --name="$sc_key" --ioengine="$io_eng" --rw="$sc_rw"
                 --bs="$sc_bs" --iodepth="$sc_qd" --numjobs="$sc_nj"
-                --size="${sc_mb}M" --runtime=4 --time_based --overwrite=1
+                --size="${sc_mb}M" --runtime="$sc_rt" --time_based --overwrite=1
+                --end_fsync="$sc_fsync" --refill_buffers=1
                 --gtod_reduce=0 --direct="$direct_flag" --iopsavgtime=500
                 --filename="$tf" --group_reporting --output-format=json
             )
@@ -1571,13 +1891,16 @@ run_fio_or_dd_benchmark() {
         fi
     fi
 
-    # Native dd Sequential Read/Write Fallback
-    local tf="$test_dir/.sdp_dd_$$.tmp"
+    # Native dd Sequential Read/Write Fallback (immediately deletes temp file)
+    local dd_size_mb
+    dd_size_mb=$(compute_adaptive_fio_size_mb "$free_kb" "$is_hdd" "200" "$live_fio_av" "0")
+    local cnt=$((dd_size_mb > 1024 ? 1024 : dd_size_mb))
+    local tf="${test_dir%/}/.sdp_dd_$$_${RANDOM}.tmp"
     ACTIVE_TEMP_FILES+=("$tf")
-    local cnt=$((size_mb > 512 ? 512 : size_mb))
     local t0 t1 w_mbs="" r_mbs=""
     t0=$(awk '{print $1}' /proc/uptime 2>/dev/null || date +%s)
-    if dd if=/dev/zero of="$tf" bs=1M count="$cnt" conv=fdatasync status=none 2>/dev/null; then
+    if dd if=/dev/urandom of="$tf" bs=1M count="$cnt" conv=fdatasync status=none 2>/dev/null || \
+       dd if=/dev/zero of="$tf" bs=1M count="$cnt" conv=fdatasync status=none 2>/dev/null; then
         t1=$(awk '{print $1}' /proc/uptime 2>/dev/null || date +%s)
         w_mbs=$(awk -v mb="$cnt" -v a="$t0" -v b="$t1" 'BEGIN { dt = b - a; if (dt < 0.01) dt = 0.01; printf "%.1f", mb / dt }')
         t0=$(awk '{print $1}' /proc/uptime 2>/dev/null || date +%s)
@@ -1591,6 +1914,9 @@ run_fio_or_dd_benchmark() {
     {
         printf 'engine=dd\n'
         printf 'partition=%s\n' "$part_dev"
+        printf 'disk_group=%s\n' "$grp_key"
+        printf 'media_tag=%s\n' "$media_tag"
+        printf 'is_hdd=%s\n' "$is_hdd"
         printf 'fstype=%s\n' "$part_fs"
         printf 'mount=%s\n' "$part_mnt"
         printf 'size_mb=%s\n' "$cnt"
@@ -1599,6 +1925,25 @@ run_fio_or_dd_benchmark() {
         printf 'dd_write_mbs=%s\n' "$w_mbs"
         printf 'dd_read_mbs=%s\n' "$r_mbs"
     } >"$out_file"
+}
+
+run_fio_or_dd_benchmark() {
+    local primary_out="$1" disks_file="${2:-}"
+    local out_dir="${primary_out%/*}"
+    local -a targets=()
+    mapfile -t targets < <(discover_fio_targets "$disks_file")
+    local idx=0 t_line t_dir t_dev t_fs t_kb t_mnt t_grp t_med t_hdd kv_f
+    for t_line in "${targets[@]}"; do
+        [[ -z "$t_line" ]] && continue
+        ((idx++))
+        IFS='|' read -r t_dir t_dev t_fs t_kb t_mnt t_grp t_med t_hdd <<<"$t_line"
+        kv_f="${out_dir}/fio_${idx}.kv"
+        run_fio_single_target "$t_dir" "$t_dev" "$t_fs" "$t_kb" "$t_mnt" "$t_grp" "$t_med" "$t_hdd" "$kv_f"
+        if ((idx == 1)); then
+            cp -f "$kv_f" "$primary_out"
+        fi
+    done
+    printf '%d\n' "$idx" >"${out_dir}/fio_count"
 }
 
 # ==============================================================================
@@ -2403,10 +2748,10 @@ run_module_hardware() {
         run_memory_benchmark "$mem_avail_kb" "$dir/membench.kv"
     fi
 
-    # ---------------- Stage 3: FIO Disk Benchmark ----------------
+    # ---------------- Stage 3: FIO Disk Benchmark (Multi-Disk Deduplicated & Up to 8GiB) ----------------
     if [[ $SKIP_FIO -eq 0 ]]; then
         start_spinner "$tag_lbl" "${L[prog_hw_fio]}" 48
-        run_fio_or_dd_benchmark "$dir/fio.kv"
+        run_fio_or_dd_benchmark "$dir/fio.kv" "$dir/disks.list"
     fi
 
     # ---------------- Stage 4: Geekbench 5 CPU Benchmark ----------------
@@ -2423,7 +2768,7 @@ run_module_hardware() {
     fi
 
     # Extract parsed values for rendering
-    local mem_w mem_r mem_c mem_lat mem_l1 mem_l2 mem_l3 jit_p50 jit_p99
+    local mem_w mem_r mem_c mem_lat mem_l1 mem_l2 mem_l3 jit_p50 jit_p99 mem_ws_mb mem_ws_lbl=""
     local ecc_type slots_u slots_t chan_u freq_note edac_on edac_ce edac_ue dimm_sum
     mem_w=$(kv_get "$dir/membench.kv" "write_mbs")
     mem_r=$(kv_get "$dir/membench.kv" "read_mbs")
@@ -2434,6 +2779,8 @@ run_module_hardware() {
     mem_l3=$(kv_get "$dir/membench.kv" "l3_ns")
     jit_p50=$(kv_get "$dir/membench.kv" "jit_p50_us")
     jit_p99=$(kv_get "$dir/membench.kv" "jit_p99_us")
+    mem_ws_mb=$(kv_get "$dir/membench.kv" "working_set_mb")
+    [[ "$mem_ws_mb" =~ ^[0-9]+$ ]] && ((mem_ws_mb > 0)) && mem_ws_lbl=$(fmt_fio_size_mb "$mem_ws_mb")
 
     ecc_type=$(kv_get "$dir/dimm.kv" "ecc_type")
     slots_u=$(kv_get "$dir/dimm.kv" "slots_used")
@@ -2464,17 +2811,15 @@ run_module_hardware() {
     cg_th_delta=$(kv_get "$dir/gb5.kv" "cg_throttled_delta")
     th_ev_delta=$(kv_get "$dir/gb5.kv" "thermal_throttle_delta")
 
-    local fio_eng fio_part fio_fs fio_mnt fio_sz fio_trim fio_sched fio_burst fio_bpeak fio_bfloor
+    local fio_eng fio_fs fio_mnt fio_sz fio_trim fio_sched fio_cnt=0
     fio_eng=$(kv_get "$dir/fio.kv" "engine")
-    fio_part=$(kv_get "$dir/fio.kv" "partition")
     fio_fs=$(kv_get "$dir/fio.kv" "fstype")
     fio_mnt=$(mask_fs_path "$(kv_get "$dir/fio.kv" "mount")")
     fio_sz=$(kv_get "$dir/fio.kv" "size_mb")
     fio_trim=$(kv_get "$dir/fio.kv" "trim_ok")
     fio_sched=$(kv_get "$dir/fio.kv" "io_sched")
-    fio_burst=$(kv_get "$dir/fio.kv" "burst_qos")
-    fio_bpeak=$(kv_get "$dir/fio.kv" "burst_peak_iops")
-    fio_bfloor=$(kv_get "$dir/fio.kv" "burst_floor_iops")
+    [[ -f "$dir/fio_count" ]] && fio_cnt=$(cat "$dir/fio_count" 2>/dev/null || echo 1)
+    [[ "$fio_cnt" =~ ^[0-9]+$ ]] || fio_cnt=1
 
     # Build top summary pill tag for unified Markdown overview
     local virt_short="VPS"
@@ -2791,7 +3136,7 @@ run_module_hardware() {
 
         # Section 3: Memory & DRAM Benchmark
         if ((cn)); then
-            print_section_header "三、内存与吞吐基准"
+            print_section_header "三、内存与吞吐基准${mem_ws_lbl:+ (实测 $mem_ws_lbl)}"
             print_s1_wrapped "物理内存：      " "${mem_line} · Swap: ${swap_line}" "$Font_Green"
             if [[ $is_dedicated -eq 1 && ( -n "$ecc_type" || -n "$dimm_sum" ) ]]; then
                 printf "${Font_Cyan}内存校验：      ${Font_Suffix}"
@@ -2833,7 +3178,7 @@ run_module_hardware() {
                 fi
             fi
         else
-            print_section_header "3. Memory & DRAM Benchmark"
+            print_section_header "3. Memory & DRAM Benchmark${mem_ws_lbl:+ ($mem_ws_lbl)}"
             print_s1_wrapped "RAM & Swap:         " "${mem_line} · Swap: ${swap_line}" "$Font_Green"
             if [[ $is_dedicated -eq 1 && ( -n "$ecc_type" || -n "$dimm_sum" ) ]]; then
                 printf "${Font_Cyan}ECC & Channels:     ${Font_Suffix}"
@@ -2973,90 +3318,130 @@ run_module_hardware() {
             done <"$dir/disks.list"
         fi
 
-        # Section 5: FIO 4-Scenario Disk I/O Benchmark (20 + 13 + 13 + 13 + 13 = 72 cols)
+        # Section 5: Multi-Disk Deduplicated FIO 4-Scenario Disk I/O Benchmark (20 + 13 + 13 + 13 + 13 = 72 cols)
         if [[ $SKIP_FIO -eq 0 ]]; then
-            if ((cn)); then
-                print_section_header "五、磁盘 I/O 基准 (${fio_eng^^}${fio_sz:+ · ${fio_sz}MB})"
-            else
-                print_section_header "5. Disk I/O Benchmark (${fio_eng^^}${fio_sz:+ · ${fio_sz}MB})"
-            fi
-            if [[ "$fio_eng" == "fio" ]]; then
+            local fio_sz_lbl=""
+            [[ -n "$fio_sz" ]] && fio_sz_lbl=$(fmt_fio_size_mb "$fio_sz")
+            if ((fio_cnt > 1)); then
                 if ((cn)); then
-                    printf "${Font_Cyan}${Font_I}%s%s%s%s%s${Font_Suffix}\n" \
-                        "$(pad_cols_right "测试项目" 20)" \
-                        "$(pad_cols_left "读取速度" 13)" \
-                        "$(pad_cols_left "写入速度" 13)" \
-                        "$(pad_cols_left "总 IOPS" 13)" \
-                        "$(pad_cols_left "平均延迟" 13)"
+                    print_section_header "五、磁盘 I/O 基准 (${fio_eng^^} · ${fio_cnt}块独立盘)"
                 else
-                    printf "${Font_Cyan}${Font_I}%s%s%s%s%s${Font_Suffix}\n" \
-                        "$(pad_cols_right "Workload" 20)" \
-                        "$(pad_cols_left "Read BW" 13)" \
-                        "$(pad_cols_left "Write BW" 13)" \
-                        "$(pad_cols_left "Total IOPS" 13)" \
-                        "$(pad_cols_left "Latency" 13)"
+                    print_section_header "5. Disk I/O Benchmark (${fio_eng^^} · ${fio_cnt} Disks)"
                 fi
-                local -a fio_rows=(
-                    "r4k_qd1|4K 单线程读 (QD1)|4K RandRead (QD1)|R"
-                    "w4k_qd1|4K 单线程写 (QD1)|4K RandWrite (QD1)|W"
-                    "rw4k_qd16|4K 混合并发 (QD16)|4K Mix 7:3 (QD16)|RW"
-                    "seq1m_qd8|1M 顺序读写 (QD8)|1M SeqRW (QD8)|RW"
-                )
-                local frow fk fzh fen fmode rk wk ri wi rl wl r_disp w_disp iops_tot lat_s lat_col
-                for frow in "${fio_rows[@]}"; do
-                    IFS='|' read -r fk fzh fen fmode <<<"$frow"
-                    rk=$(kv_get "$dir/fio.kv" "${fk}_r_kbs")
-                    wk=$(kv_get "$dir/fio.kv" "${fk}_w_kbs")
-                    ri=$(kv_get "$dir/fio.kv" "${fk}_r_iops")
-                    wi=$(kv_get "$dir/fio.kv" "${fk}_w_iops")
-                    rl=$(kv_get "$dir/fio.kv" "${fk}_r_lat_us")
-                    wl=$(kv_get "$dir/fio.kv" "${fk}_w_lat_us")
-                    [[ -z "$rk" && -z "$wk" ]] && continue
-                    if [[ "$fmode" == "R" ]]; then
-                        r_disp="$(fmt_rate_kbs "$rk")"; w_disp="-"
-                        iops_tot="$(fmt_iops "$ri")"
-                        lat_s=$(awk -v m="${rl:-0}" 'BEGIN{if(m<=0)printf "-";else if(m>=1000)printf "%.2fms",m/1000.0;else printf "%.0fus",m}')
-                    elif [[ "$fmode" == "W" ]]; then
-                        r_disp="-"; w_disp="$(fmt_rate_kbs "$wk")"
-                        iops_tot="$(fmt_iops "$wi")"
-                        lat_s=$(awk -v m="${wl:-0}" 'BEGIN{if(m<=0)printf "-";else if(m>=1000)printf "%.2fms",m/1000.0;else printf "%.0fus",m}')
-                    else
-                        r_disp="$(fmt_rate_kbs "$rk")"; w_disp="$(fmt_rate_kbs "$wk")"
-                        iops_tot="$(fmt_iops "$(awk -v a="${ri:-0}" -v b="${wi:-0}" 'BEGIN{printf "%.1f",a+b}')")"
-                        lat_s=$(awk -v a="${rl:-0}" -v b="${wl:-0}" 'BEGIN{m=(a+b)/2.0;if(m<=0)printf "-";else if(m>=1000)printf "%.2fms",m/1000.0;else printf "%.0fus",m}')
-                    fi
-                    lat_col="$Font_Green"
-                    [[ "$lat_s" == *ms ]] && awk -v s="${lat_s%ms}" 'BEGIN{exit !(s+0 >= 10.0)}' && lat_col="$Font_Yellow"
-                    printf "${Font_Cyan}%s${Font_Green}%s%s${Font_B}%s${Font_Suffix}${lat_col}%s${Font_Suffix}\n" \
-                        "$(pad_cols_right "$( ((cn)) && echo "$fzh" || echo "$fen" )" 20)" \
-                        "$(pad_cols_left "$r_disp" 13)" \
-                        "$(pad_cols_left "$w_disp" 13)" \
-                        "$(pad_cols_left "$iops_tot" 13)" \
-                        "$(pad_cols_left "$lat_s" 13)"
-                done
-                if [[ "$fio_burst" == "1" ]]; then
+            else
+                if ((cn)); then
+                    print_section_header "五、磁盘 I/O 基准 (${fio_eng^^}${fio_sz_lbl:+ · ${fio_sz_lbl}})"
+                else
+                    print_section_header "5. Disk I/O Benchmark (${fio_eng^^}${fio_sz_lbl:+ · ${fio_sz_lbl}})"
+                fi
+            fi
+
+            local f_idx=1
+            ((fio_cnt < 1)) && fio_cnt=1
+            for ((f_idx = 1; f_idx <= fio_cnt; f_idx++)); do
+                local t_kv="$dir/fio_${f_idx}.kv"
+                [[ -f "$t_kv" ]] || t_kv="$dir/fio.kv"
+                local t_eng t_grp t_med t_fs t_mnt t_sz t_sz_lbl t_burst t_bpeak t_bfloor
+                t_eng=$(kv_get "$t_kv" "engine")
+                t_grp=$(kv_get "$t_kv" "disk_group")
+                t_med=$(kv_get "$t_kv" "media_tag")
+                t_fs=$(kv_get "$t_kv" "fstype")
+                t_mnt=$(mask_fs_path "$(kv_get "$t_kv" "mount")")
+                t_sz=$(kv_get "$t_kv" "size_mb")
+                t_sz_lbl=$(fmt_fio_size_mb "${t_sz:-0}")
+                t_burst=$(kv_get "$t_kv" "burst_qos")
+                t_bpeak=$(kv_get "$t_kv" "burst_peak_iops")
+                t_bfloor=$(kv_get "$t_kv" "burst_floor_iops")
+
+                ((f_idx > 1)) && print_sub_divider 0
+                if ((fio_cnt > 1)); then
+                    local t_title="[#${f_idx} ${t_grp:-disk}${t_med:+ · $t_med}] ${t_mnt:-/}${t_fs:+ ($t_fs)}${t_sz_lbl:+ · 测试文件 $t_sz_lbl}"
+                    ((cn == 0)) && t_title="[#${f_idx} ${t_grp:-disk}${t_med:+ · $t_med}] ${t_mnt:-/}${t_fs:+ ($t_fs)}${t_sz_lbl:+ · File $t_sz_lbl}"
                     if ((cn)); then
-                        print_s1_wrapped "限速检测：      " "触发突发积分桶限速 (峰值 $(fmt_iops "$fio_bpeak") -> 谷值 $(fmt_iops "$fio_bfloor") IOPS)" "$Font_Yellow"
+                        print_s1_wrapped "测试目标：      " "$t_title" "$Font_Yellow"
                     else
-                        print_s1_wrapped "Burst QoS:          " "Burst-bucket throttle ($(fmt_iops "$fio_bpeak") -> $(fmt_iops "$fio_bfloor") IOPS)" "$Font_Yellow"
+                        print_s1_wrapped "Target Disk:        " "$t_title" "$Font_Yellow"
                     fi
                 fi
-            elif [[ "$fio_eng" == "dd" ]]; then
-                local dw dr
-                dw=$(kv_get "$dir/fio.kv" "dd_write_mbs")
-                dr=$(kv_get "$dir/fio.kv" "dd_read_mbs")
-                if ((cn)); then
-                    print_s1_wrapped "顺序读写 (dd)： " "读取 $(fmt_rate_mbs "$dr") · 写入 $(fmt_rate_mbs "$dw")" "$Font_Green"
+
+                if [[ "$t_eng" == "fio" ]]; then
+                    if ((cn)); then
+                        printf "${Font_Cyan}${Font_I}%s%s%s%s%s${Font_Suffix}\n" \
+                            "$(pad_cols_right "测试项目" 20)" \
+                            "$(pad_cols_left "读取速度" 13)" \
+                            "$(pad_cols_left "写入速度" 13)" \
+                            "$(pad_cols_left "总 IOPS" 13)" \
+                            "$(pad_cols_left "平均延迟" 13)"
+                    else
+                        printf "${Font_Cyan}${Font_I}%s%s%s%s%s${Font_Suffix}\n" \
+                            "$(pad_cols_right "Workload" 20)" \
+                            "$(pad_cols_left "Read BW" 13)" \
+                            "$(pad_cols_left "Write BW" 13)" \
+                            "$(pad_cols_left "Total IOPS" 13)" \
+                            "$(pad_cols_left "Latency" 13)"
+                    fi
+                    local -a fio_rows=(
+                        "r4k_qd1|4K 单线程读 (QD1)|4K RandRead (QD1)|R"
+                        "w4k_qd1|4K 单线程写 (QD1)|4K RandWrite (QD1)|W"
+                        "rw4k_qd16|4K 混合并发 (QD16)|4K Mix 7:3 (QD16)|RW"
+                        "seq1m_qd8|1M 顺序读写 (QD8)|1M SeqRW (QD8)|RW"
+                    )
+                    local frow fk fzh fen fmode rk wk ri wi rl wl r_disp w_disp iops_tot lat_s lat_col
+                    for frow in "${fio_rows[@]}"; do
+                        IFS='|' read -r fk fzh fen fmode <<<"$frow"
+                        rk=$(kv_get "$t_kv" "${fk}_r_kbs")
+                        wk=$(kv_get "$t_kv" "${fk}_w_kbs")
+                        ri=$(kv_get "$t_kv" "${fk}_r_iops")
+                        wi=$(kv_get "$t_kv" "${fk}_w_iops")
+                        rl=$(kv_get "$t_kv" "${fk}_r_lat_us")
+                        wl=$(kv_get "$t_kv" "${fk}_w_lat_us")
+                        [[ -z "$rk" && -z "$wk" ]] && continue
+                        if [[ "$fmode" == "R" ]]; then
+                            r_disp="$(fmt_rate_kbs "$rk")"; w_disp="-"
+                            iops_tot="$(fmt_iops "$ri")"
+                            lat_s=$(awk -v m="${rl:-0}" 'BEGIN{if(m<=0)printf "-";else if(m>=1000)printf "%.2fms",m/1000.0;else printf "%.0fus",m}')
+                        elif [[ "$fmode" == "W" ]]; then
+                            r_disp="-"; w_disp="$(fmt_rate_kbs "$wk")"
+                            iops_tot="$(fmt_iops "$wi")"
+                            lat_s=$(awk -v m="${wl:-0}" 'BEGIN{if(m<=0)printf "-";else if(m>=1000)printf "%.2fms",m/1000.0;else printf "%.0fus",m}')
+                        else
+                            r_disp="$(fmt_rate_kbs "$rk")"; w_disp="$(fmt_rate_kbs "$wk")"
+                            iops_tot="$(fmt_iops "$(awk -v a="${ri:-0}" -v b="${wi:-0}" 'BEGIN{printf "%.1f",a+b}')")"
+                            lat_s=$(awk -v a="${rl:-0}" -v b="${wl:-0}" 'BEGIN{m=(a+b)/2.0;if(m<=0)printf "-";else if(m>=1000)printf "%.2fms",m/1000.0;else printf "%.0fus",m}')
+                        fi
+                        lat_col="$Font_Green"
+                        [[ "$lat_s" == *ms ]] && awk -v s="${lat_s%ms}" 'BEGIN{exit !(s+0 >= 10.0)}' && lat_col="$Font_Yellow"
+                        printf "${Font_Cyan}%s${Font_Green}%s%s${Font_B}%s${Font_Suffix}${lat_col}%s${Font_Suffix}\n" \
+                            "$(pad_cols_right "$( ((cn)) && echo "$fzh" || echo "$fen" )" 20)" \
+                            "$(pad_cols_left "$r_disp" 13)" \
+                            "$(pad_cols_left "$w_disp" 13)" \
+                            "$(pad_cols_left "$iops_tot" 13)" \
+                            "$(pad_cols_left "$lat_s" 13)"
+                    done
+                    if [[ "$t_burst" == "1" ]]; then
+                        if ((cn)); then
+                            print_s1_wrapped "限速检测：      " "触发突发积分桶限速 (峰值 $(fmt_iops "$t_bpeak") -> 谷值 $(fmt_iops "$t_bfloor") IOPS)" "$Font_Yellow"
+                        else
+                            print_s1_wrapped "Burst QoS:          " "Burst-bucket throttle ($(fmt_iops "$t_bpeak") -> $(fmt_iops "$t_bfloor") IOPS)" "$Font_Yellow"
+                        fi
+                    fi
+                elif [[ "$t_eng" == "dd" ]]; then
+                    local dw dr
+                    dw=$(kv_get "$t_kv" "dd_write_mbs")
+                    dr=$(kv_get "$t_kv" "dd_read_mbs")
+                    if ((cn)); then
+                        print_s1_wrapped "顺序读写 (dd)： " "读取 $(fmt_rate_mbs "$dr") · 写入 $(fmt_rate_mbs "$dw")" "$Font_Green"
+                    else
+                        print_s1_wrapped "Sequential dd:      " "Read $(fmt_rate_mbs "$dr") · Write $(fmt_rate_mbs "$dw")" "$Font_Green"
+                    fi
                 else
-                    print_s1_wrapped "Sequential dd:      " "Read $(fmt_rate_mbs "$dr") · Write $(fmt_rate_mbs "$dw")" "$Font_Green"
+                    if ((cn)); then
+                        print_s1_wrapped "测试状态：      " "跳过 (可用空间 <200MB)" "$Font_Yellow"
+                    else
+                        print_s1_wrapped "Status:             " "Skipped (<200MB free)" "$Font_Yellow"
+                    fi
                 fi
-            else
-                if ((cn)); then
-                    print_s1_wrapped "测试状态：      " "跳过 (可用空间 <200MB)" "$Font_Yellow"
-                else
-                    print_s1_wrapped "Status:             " "Skipped (<200MB free)" "$Font_Yellow"
-                fi
-            fi
+            done
         fi
 
         # Section 6: Geekbench 5 (Strict 16 + 48 col pixel-aligned blocks & objective tiers)
@@ -3217,32 +3602,67 @@ run_module_hardware() {
         END { printf "]" }' "$dir/disks.list")
     fi
 
-    local fio_json="null"
-    if [[ "$fio_eng" == "fio" ]]; then
-        fio_json=$(jq -cn \
-            --arg part "$fio_part" --arg fs "$fio_fs" \
-            --arg trim "$fio_trim" --arg sched "$fio_sched" --arg burst "$fio_burst" \
-            --arg r_qd1 "$(kv_get "$dir/fio.kv" "r4k_qd1_r_kbs")" --arg ri_qd1 "$(kv_get "$dir/fio.kv" "r4k_qd1_r_iops")" --arg rl_qd1 "$(kv_get "$dir/fio.kv" "r4k_qd1_r_lat_us")" \
-            --arg w_qd1 "$(kv_get "$dir/fio.kv" "w4k_qd1_w_kbs")" --arg wi_qd1 "$(kv_get "$dir/fio.kv" "w4k_qd1_w_iops")" --arg wl_qd1 "$(kv_get "$dir/fio.kv" "w4k_qd1_w_lat_us")" \
-            --arg r_q16 "$(kv_get "$dir/fio.kv" "rw4k_qd16_r_kbs")" --arg w_q16 "$(kv_get "$dir/fio.kv" "rw4k_qd16_w_kbs")" --arg ri_q16 "$(kv_get "$dir/fio.kv" "rw4k_qd16_r_iops")" --arg wi_q16 "$(kv_get "$dir/fio.kv" "rw4k_qd16_w_iops")" \
-            --arg r_1m "$(kv_get "$dir/fio.kv" "seq1m_qd8_r_kbs")" --arg w_1m "$(kv_get "$dir/fio.kv" "seq1m_qd8_w_kbs")" --arg ri_1m "$(kv_get "$dir/fio.kv" "seq1m_qd8_r_iops")" --arg wi_1m "$(kv_get "$dir/fio.kv" "seq1m_qd8_w_iops")" \
-            '{
-                engine: "fio", partition: $part, filesystem: $fs,
-                trimSupported: (if $trim=="1" then true elif $trim=="0" then false else null end),
-                scheduler: (if $sched=="" then null else $sched end),
-                burstBucketThrottled: ($burst == "1"),
-                workloads: {
-                    "randread_4k_qd1":     { readKBps: ($r_qd1|tonumber? // 0), readIOPS: ($ri_qd1|tonumber? // 0), latencyUs: ($rl_qd1|tonumber? // 0) },
-                    "randwrite_4k_qd1":    { writeKBps: ($w_qd1|tonumber? // 0), writeIOPS: ($wi_qd1|tonumber? // 0), latencyUs: ($wl_qd1|tonumber? // 0) },
-                    "randrw_70_30_4k_qd16":{ readKBps: ($r_q16|tonumber? // 0), writeKBps: ($w_q16|tonumber? // 0), readIOPS: ($ri_q16|tonumber? // 0), writeIOPS: ($wi_q16|tonumber? // 0) },
-                    "seqrw_1m_qd8":        { readKBps: ($r_1m|tonumber? // 0),  writeKBps: ($w_1m|tonumber? // 0),  readIOPS: ($ri_1m|tonumber? // 0),  writeIOPS: ($wi_1m|tonumber? // 0) }
-                }
-            }')
-    elif [[ "$fio_eng" == "dd" ]]; then
-        fio_json=$(jq -cn \
-            --arg dw "$(kv_get "$dir/fio.kv" "dd_write_mbs")" \
-            --arg dr "$(kv_get "$dir/fio.kv" "dd_read_mbs")" \
-            '{ engine: "dd", readMBps: ($dr|tonumber? // null), writeMBps: ($dw|tonumber? // null) }')
+    _build_single_fio_json() {
+        local f_kv="$1"
+        local f_eng
+        f_eng=$(kv_get "$f_kv" "engine")
+        if [[ "$f_eng" == "fio" ]]; then
+            jq -cn \
+                --arg part "$(kv_get "$f_kv" "partition")" \
+                --arg grp "$(kv_get "$f_kv" "disk_group")" \
+                --arg med "$(kv_get "$f_kv" "media_tag")" \
+                --arg fs "$(kv_get "$f_kv" "fstype")" \
+                --arg mnt "$(mask_fs_path "$(kv_get "$f_kv" "mount")")" \
+                --arg sz "$(kv_get "$f_kv" "size_mb")" \
+                --arg trim "$(kv_get "$f_kv" "trim_ok")" \
+                --arg sched "$(kv_get "$f_kv" "io_sched")" \
+                --arg burst "$(kv_get "$f_kv" "burst_qos")" \
+                --arg r_qd1 "$(kv_get "$f_kv" "r4k_qd1_r_kbs")" --arg ri_qd1 "$(kv_get "$f_kv" "r4k_qd1_r_iops")" --arg rl_qd1 "$(kv_get "$f_kv" "r4k_qd1_r_lat_us")" \
+                --arg w_qd1 "$(kv_get "$f_kv" "w4k_qd1_w_kbs")" --arg wi_qd1 "$(kv_get "$f_kv" "w4k_qd1_w_iops")" --arg wl_qd1 "$(kv_get "$f_kv" "w4k_qd1_w_lat_us")" \
+                --arg r_q16 "$(kv_get "$f_kv" "rw4k_qd16_r_kbs")" --arg w_q16 "$(kv_get "$f_kv" "rw4k_qd16_w_kbs")" --arg ri_q16 "$(kv_get "$f_kv" "rw4k_qd16_r_iops")" --arg wi_q16 "$(kv_get "$f_kv" "rw4k_qd16_w_iops")" \
+                --arg r_1m "$(kv_get "$f_kv" "seq1m_qd8_r_kbs")" --arg w_1m "$(kv_get "$f_kv" "seq1m_qd8_w_kbs")" --arg ri_1m "$(kv_get "$f_kv" "seq1m_qd8_r_iops")" --arg wi_1m "$(kv_get "$f_kv" "seq1m_qd8_w_iops")" \
+                '{
+                    engine: "fio", partition: $part, diskGroup: (if $grp=="" then null else $grp end),
+                    mediaTag: (if $med=="" then null else $med end), filesystem: $fs,
+                    mount: (if $mnt=="" then null else $mnt end), fileSizeMB: ($sz|tonumber? // null),
+                    trimSupported: (if $trim=="1" then true elif $trim=="0" then false else null end),
+                    scheduler: (if $sched=="" then null else $sched end),
+                    burstBucketThrottled: ($burst == "1"),
+                    workloads: {
+                        "randread_4k_qd1":     { readKBps: ($r_qd1|tonumber? // 0), readIOPS: ($ri_qd1|tonumber? // 0), latencyUs: ($rl_qd1|tonumber? // 0) },
+                        "randwrite_4k_qd1":    { writeKBps: ($w_qd1|tonumber? // 0), writeIOPS: ($wi_qd1|tonumber? // 0), latencyUs: ($wl_qd1|tonumber? // 0) },
+                        "randrw_70_30_4k_qd16":{ readKBps: ($r_q16|tonumber? // 0), writeKBps: ($w_q16|tonumber? // 0), readIOPS: ($ri_q16|tonumber? // 0), writeIOPS: ($wi_q16|tonumber? // 0) },
+                        "seqrw_1m_qd8":        { readKBps: ($r_1m|tonumber? // 0),  writeKBps: ($w_1m|tonumber? // 0),  readIOPS: ($ri_1m|tonumber? // 0),  writeIOPS: ($wi_1m|tonumber? // 0) }
+                    }
+                }'
+        elif [[ "$f_eng" == "dd" ]]; then
+            jq -cn \
+                --arg part "$(kv_get "$f_kv" "partition")" \
+                --arg grp "$(kv_get "$f_kv" "disk_group")" \
+                --arg sz "$(kv_get "$f_kv" "size_mb")" \
+                --arg dw "$(kv_get "$f_kv" "dd_write_mbs")" \
+                --arg dr "$(kv_get "$f_kv" "dd_read_mbs")" \
+                '{ engine: "dd", partition: $part, diskGroup: (if $grp=="" then null else $grp end), fileSizeMB: ($sz|tonumber? // null), readMBps: ($dr|tonumber? // null), writeMBps: ($dw|tonumber? // null) }'
+        else
+            printf 'null'
+        fi
+    }
+
+    local fio_json="null" fio_arr_json="[]"
+    if [[ $SKIP_FIO -eq 0 ]]; then
+        fio_json=$(_build_single_fio_json "$dir/fio.kv")
+        fio_arr_json=$(
+            local f_i first_j=1 item_j
+            printf "["
+            for ((f_i = 1; f_i <= fio_cnt; f_i++)); do
+                [[ -f "$dir/fio_${f_i}.kv" ]] || continue
+                item_j=$(_build_single_fio_json "$dir/fio_${f_i}.kv")
+                [[ "$item_j" == "null" || -z "$item_j" ]] && continue
+                [[ $first_j -eq 1 ]] && first_j=0 || printf ","
+                printf "%s" "$item_j"
+            done
+            printf "]"
+        )
     fi
 
     HW_JSON=$(jq -cn \
@@ -3275,11 +3695,12 @@ run_module_hardware() {
         --argjson swap_tot_kb "$swap_tot_kb" \
         --arg ecc "$ecc_type" \
         --arg dimm "$dimm_sum" \
-        --arg mw "$mem_w" --arg mr "$mem_r" --arg mc "$mem_c" --arg ml "$mem_lat" \
+        --arg mw "$mem_w" --arg mr "$mem_r" --arg mc "$mem_c" --arg ml "$mem_lat" --arg mws "$mem_ws_mb" \
         --arg ml1 "$mem_l1" --arg ml2 "$mem_l2" --arg ml3 "$mem_l3" \
         --arg raid "$raid_summary" \
         --argjson disks "$disks_json" \
         --argjson fio "$fio_json" \
+        --argjson fio_arr "$fio_arr_json" \
         --arg gb_s "$gb_single" --arg gb_m "$gb_multi" --arg gb_u "$gb_url" --arg gb_src "$gb_src" \
         '{
             version: $ver,
@@ -3310,6 +3731,7 @@ run_module_hardware() {
                 ecc: (if $ecc=="" then null else $ecc end),
                 dimmSummary: (if $dimm=="" then null else $dimm end),
                 benchmark: {
+                    workingSetMB: ($mws|tonumber? // null),
                     readMBps: ($mr|tonumber? // null),
                     writeMBps: ($mw|tonumber? // null),
                     copyMBps: ($mc|tonumber? // null),
@@ -3322,7 +3744,8 @@ run_module_hardware() {
             storage: {
                 raid: (if $raid=="" then null else $raid end),
                 disks: $disks,
-                benchmark: $fio
+                benchmark: $fio,
+                benchmarks: $fio_arr
             },
             geekbench5: {
                 singleCore: ($gb_s|tonumber? // null),

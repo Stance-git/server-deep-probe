@@ -79,7 +79,7 @@ void __attribute__((used)) c_main(int argc, char **argv) {
     if (argc > 1 && argv[1]) {
         long v = 0; const char *s = argv[1];
         while (*s >= '0' && *s <= '9') { v = v * 10 + (*s - '0'); s++; }
-        if (v >= 16 && v <= 512) mb = (size_t)v;
+        if (v >= 16 && v <= 2048) mb = (size_t)v;
     }
     size_t bytes = mb * 1024ULL * 1024ULL;
     size_t words = bytes / 8;
@@ -87,13 +87,24 @@ void __attribute__((used)) c_main(int argc, char **argv) {
     uint64_t *b = (uint64_t *)sys_mmap(bytes);
     if (!a || !b) sys1(231, 1);
 
-    for (size_t i = 0; i < words; i++) { a[i] = 0x5A5A5A5A5A5A5A5AULL; b[i] = 0xA5A5A5A5A5A5A5A5ULL; }
+    /* Non-compressible pseudo-random page touch: defeats Linux KSM same-page merging & Zswap/Zram zero-page overcommit */
+    uint64_t rng = 0x9E3779B97F4A7C15ULL ^ (uint64_t)bytes;
+    for (size_t i = 0; i < words; i += 4) {
+        rng ^= rng >> 12; rng ^= rng << 25; rng ^= rng >> 27;
+        uint64_t r1 = rng * 0x2545F4914F6CDD1DULL;
+        uint64_t r2 = r1 ^ ((uint64_t)i * 0xBF58476D1CE4E5B9ULL);
+        a[i] = r1;  a[i+1] = ~r2; a[i+2] = r1 ^ 0xA5A55A5AA5A55A5AULL; a[i+3] = r2 + (uint64_t)i;
+        b[i] = ~r1; b[i+1] = r2;  b[i+2] = r2 ^ 0x5A5AA5A55A5AA5A5ULL; b[i+3] = r1 + (uint64_t)i;
+    }
 
-    /* 1. Sequential Write */
+    /* 1. Sequential Write (unique per-cacheline pattern prevents KSM/compression folding) */
     uint64_t t0 = now_ns(), dt = 0, passes = 0;
     do {
-        volatile uint64_t *p = a; uint64_t v = 0x123456789ABCDEF0ULL + passes;
-        for (size_t i = 0; i < words; i += 4) { p[i] = v; p[i+1] = v; p[i+2] = v; p[i+3] = v; }
+        volatile uint64_t *p = a; uint64_t v = 0x123456789ABCDEF0ULL + passes * 0x9E3779B97F4A7C15ULL;
+        for (size_t i = 0; i < words; i += 4) {
+            uint64_t m = v ^ (uint64_t)i;
+            p[i] = m; p[i+1] = ~m; p[i+2] = m + 0x55AA55AA55AA55AAULL; p[i+3] = m ^ 0xAA55AA55AA55AA55ULL;
+        }
         passes++; dt = now_ns() - t0;
     } while (dt < 650000000ULL && passes < 64);
     uint64_t w_t = (mb * passes * 10000000000ULL) / (dt ? dt : 1);
@@ -119,8 +130,8 @@ void __attribute__((used)) c_main(int argc, char **argv) {
     } while (dt < 650000000ULL && passes < 64);
     uint64_t c_t = (mb * passes * 10000000000ULL) / (dt ? dt : 1);
 
-    /* 4. Cache & DRAM Latency Ladder: 16KB (L1) -> 256KB (L2) -> 8MB (L3) -> 64MB (DRAM) */
-    size_t dram_mb = (mb >= 64 ? 64 : mb);
+    /* 4. Cache & DRAM Latency Ladder: 16KB (L1) -> 256KB (L2) -> 8MB (L3) -> up to 256MB (DRAM, penetrates 96-192MB server L3) */
+    size_t dram_mb = (mb >= 256 ? 256 : (mb >= 128 ? 128 : (mb >= 64 ? 64 : mb)));
     size_t l3_mb   = (mb >= 8 ? 8 : mb);
     size_t max_nodes = (dram_mb * 1024ULL * 1024ULL) / 64ULL;
     uint32_t *perm = (uint32_t *)sys_mmap(max_nodes * 4ULL);

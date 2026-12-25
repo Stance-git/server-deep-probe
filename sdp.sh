@@ -8,7 +8,7 @@
 # ==============================================================================
 
 SCRIPT_NAME="Server DeepProbe"
-CORE_VERSION="v2026.12.24"
+CORE_VERSION="v2026.12.25"
 PROJECT_URL="https://github.com/Stance-git/server-deep-probe"
 
 if ((BASH_VERSINFO[0] < 4)); then
@@ -413,6 +413,7 @@ init_lang() {
         L[s5_title]="5. Streaming & AI Services Unlock Check"
         L[s5_global]="   [Global Streaming & Social]"
         L[s5_ai]="   [AI Services]"
+        L[s5_web]="   [Search & Web Risk Access]"
         L[s5_reg_prefix]="   [Regional Streaming Auto-Check: "
         L[s5_svc]="Service: "
         L[s5_st]="Status:  "
@@ -531,6 +532,7 @@ init_lang() {
         L[s5_title]="五、流媒体及AI服务解锁检测"
         L[s5_global]="   [跨国流媒体与社交平台]"
         L[s5_ai]="   [AI 服务]"
+        L[s5_web]="   [搜索与站点风控准入]"
         L[s5_reg_prefix]="   [地区流媒体智能解锁："
         L[s5_svc]="服务商： "
         L[s5_st]="状态：   "
@@ -700,6 +702,7 @@ media_badge() {
     if [[ "$LANG_CODE" == "en" ]]; then
         case "$st" in
             yes)     printf "${Back_Green}${Font_White}  Yes   ${Font_Suffix} " ;;
+            pass)    printf "${Back_Green}${Font_White} Clean  ${Font_Suffix} " ;;
             no)      printf "${Back_Red}${Font_White} Block  ${Font_Suffix} " ;;
             bad)     printf "${Back_Red}${Font_White} Failed ${Font_Suffix} " ;;
             cn)      printf "${Back_Red}${Font_White} China  ${Font_Suffix} " ;;
@@ -710,6 +713,7 @@ media_badge() {
             idc)     printf "${Back_Yellow}${Font_White}  IDC   ${Font_Suffix} " ;;
             limited) printf "${Back_Yellow}${Font_White}Limited ${Font_Suffix} " ;;
             captcha) printf "${Back_Yellow}${Font_White}CAPTCHA ${Font_Suffix} " ;;
+            ro_edit) printf "${Back_Yellow}${Font_White}EditBlk ${Font_Suffix} " ;;
             pending) printf "${Back_Yellow}${Font_White}Pending ${Font_Suffix} " ;;
             noipv6)  printf "${Back_Yellow}${Font_White}No IPv6 ${Font_Suffix} " ;;
             native)  printf "${Back_Green}${Font_White} Native ${Font_Suffix} " ;;
@@ -719,6 +723,7 @@ media_badge() {
     else
         case "$st" in
             yes)     printf "${Back_Green}${Font_White}  解锁  ${Font_Suffix} " ;;
+            pass)    printf "${Back_Green}${Font_White}  直通  ${Font_Suffix} " ;;
             no)      printf "${Back_Red}${Font_White}  屏蔽  ${Font_Suffix} " ;;
             bad)     printf "${Back_Red}${Font_White}  失败  ${Font_Suffix} " ;;
             cn)      printf "${Back_Red}${Font_White}  中国  ${Font_Suffix} " ;;
@@ -729,6 +734,7 @@ media_badge() {
             idc)     printf "${Back_Yellow}${Font_White}  机房  ${Font_Suffix} " ;;
             limited) printf "${Back_Yellow}${Font_White} 受约束 ${Font_Suffix} " ;;
             captcha) printf "${Back_Yellow}${Font_White} 需验证 ${Font_Suffix} " ;;
+            ro_edit) printf "${Back_Yellow}${Font_White} 禁编辑 ${Font_Suffix} " ;;
             pending) printf "${Back_Yellow}${Font_White} 待支持 ${Font_Suffix} " ;;
             noipv6)  printf "${Back_Yellow}${Font_White} 无IPv6 ${Font_Suffix} " ;;
             native)  printf "${Back_Green}${Font_White}  原生  ${Font_Suffix} " ;;
@@ -3416,63 +3422,74 @@ prefetch_runtime_bins_async() {
 #           FIO Multi-Block Disk I/O & Geekbench 5 CPU Benchmark
 # ==============================================================================
 
-HW_MOD_VERSION="v2026.12.24"
+HW_MOD_VERSION="v2026.12.25"
 
 # Embedded freestanding Linux x86_64 DRAM + Cache Ladder + Wakeup Jitter probe (tools/memprobe_tiny_x86_64.c)
 MEMPROBE_X86_64_GZ_B64='
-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
-R1F/d1FJY+3T6LXCHH/Tx6zTfwBHm5PvQDEAAA==
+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
+52Nt0/AqTo2/6TLr9B9GC8yTQDEAAA==
 '
+
+# Format MiB size into clean MiB / GiB label (e.g. 512MiB, 8.0GiB)
+fmt_fio_size_mb() {
+    local mb="${1:-0}"
+    LC_ALL=C awk -v m="$mb" 'BEGIN {
+        if (m + 0 <= 0) exit
+        if (m + 0 >= 1024) printf "%.1fGiB", (m + 0) / 1024.0
+        else printf "%.0fMiB", m + 0
+    }'
+}
 
 # Format bytes into human-readable IEC units (B/KB/MB/GB/TB/PB)
 fmt_iec_bytes() {
@@ -4522,6 +4539,29 @@ _list_kernel_disks() {
         done
     fi
 }
+# Classify block device media type accurately, preventing virtual block devices
+# (e.g. QEMU HARDDISK / VirtIO-SCSI / VMware PVSCSI / Hyper-V StorVSC / GCP / OCI with rotational=1)
+# from being falsely labeled as physical spinning HDDs.
+# Args: <bname> <rota> <vendor_model_str> <sysfs_dev_realpath>
+classify_disk_media_type() {
+    local bname="$1" rota="${2:-0}" full_m="${3:-}" dev_path="${4:-}"
+    local ml="${full_m,,}" pl="${dev_path,,}"
+    if [[ "$bname" == vd* || "$ml" == *"virtio"* ]]; then
+        printf 'VirtIO'
+    elif [[ "$bname" == sd* && "$pl" == *"/virtio"* ]]; then
+        printf 'VirtIO-SCSI'
+    elif [[ "$bname" == xvd* || "$pl" =~ (vmbus|hv_storvsc|vmw_pvscsi|/xen) ]] || \
+         [[ "$ml" =~ (qemu|vmware|virtual|vbox|virtualbox|msft|hyper-v|xen|bochs|persistentdisk|blockvolume|linode|google) ]]; then
+        printf 'vDisk'
+    elif [[ "$bname" == nvme* ]]; then
+        printf 'NVMe'
+    elif [[ "$rota" == "1" ]]; then
+        printf 'HDD'
+    else
+        printf 'SSD'
+    fi
+}
+
 # Collect all physical drives & SMART health (penetrates Direct NVMe/SATA/SAS + MegaRAID / HP SmartArray)
 collect_disks_smart() {
     local is_dedicated="$1" out_file="$2"
@@ -4533,7 +4573,7 @@ collect_disks_smart() {
     fi
 
     declare -A seen_serials=()
-    local name rota size_b dev model_sys vend_sys cap_fmt parsed
+    local name rota size_b dev model_sys vend_sys cap_fmt parsed dev_realpath
 
     # 1. Standard kernel block devices (NVMe / SATA / SAS / VirtIO)
     while read -r name rota size_b; do
@@ -4545,20 +4585,36 @@ collect_disks_smart() {
         cap_fmt=$(fmt_dec_bytes "$size_b")
         [[ -z "$cap_fmt" ]] && cap_fmt=$(fmt_iec_bytes "$size_b")
 
+        dev_realpath=""
+        [[ -e "/sys/block/$name/device" ]] && dev_realpath=$(readlink -f "/sys/block/$name/device" 2>/dev/null || true)
+
         local nvme_pcie=""
         if [[ "$name" == nvme* && -e "/sys/block/$name/device" ]]; then
             IFS='|' read -r nvme_pcie _ _ <<<"$(read_pci_link_info "/sys/block/$name/device")"
         fi
 
-        if [[ -n "$smart_bin" && $(id -u) -eq 0 ]]; then
+        model_sys=""
+        vend_sys=""
+        [[ -r "/sys/block/$name/device/vendor" ]] && vend_sys=$(clean_dmi_str "$(cat "/sys/block/$name/device/vendor" 2>/dev/null)")
+        [[ -r "/sys/block/$name/device/model" ]] && model_sys=$(clean_dmi_str "$(cat "/sys/block/$name/device/model" 2>/dev/null)")
+        [[ "$vend_sys" == "ATA" ]] && vend_sys=""
+        if [[ -n "$vend_sys" && -n "$model_sys" && "${model_sys,,}" == "${vend_sys,,}"* ]]; then
+            vend_sys=""
+        fi
+        local full_m="${vend_sys}${vend_sys:+ }${model_sys}"
+        full_m=$(printf '%s' "$full_m" | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//')
+        local pre_media
+        pre_media=$(classify_disk_media_type "$name" "$rota" "$full_m" "$dev_realpath")
+
+        if [[ -n "$smart_bin" && $(id -u) -eq 0 && ! "$pre_media" =~ ^(VirtIO|VirtIO-SCSI|vDisk)$ ]]; then
             local s_txt
             s_txt=$("$smart_bin" -a "$dev" 2>/dev/null || true)
             # OVH and several bare-metal providers ship drives with ATA SMART Disabled by default; enable it cleanly
             if [[ -n "$s_txt" ]] && grep -qiE 'SMART support is:[[:space:]]*Disabled|SMART Disabled\. Use option -s' <<<"$s_txt"; then
                 s_txt=$("$smart_bin" -s on -a "$dev" 2>/dev/null || printf '%s' "$s_txt")
             fi
-            # Skip pure virtual QEMU/VirtIO/VMware block stubs or hardware RAID logical volumes
-            if [[ -n "$s_txt" ]] && ! grep -qiE 'QEMU HARDDISK|VirtIO|Virtual disk|LOGICAL VOLUME|PERC H[0-9]|MR9[0-9]{3}' <<<"$s_txt"; then
+            # Skip pure virtual QEMU/VirtIO/VMware/Hyper-V/VBox/GCP/OCI block stubs or hardware RAID logical volumes
+            if [[ -n "$s_txt" ]] && ! grep -qiE 'QEMU|VirtIO|VBOX HARDDISK|VirtualBox|VMware|Virtual [SD]|Virtual disk|Msft|PersistentDisk|BlockVolume|Xen|Bochs|LOGICAL VOLUME|VIRTUAL DRIVE|PERC H[0-9]|MR9[0-9]{3}' <<<"$s_txt"; then
                 parsed=$(parse_smartctl_text "$name" "$rota" "$size_b" "$s_txt")
                 local p_media p_model p_cap p_ser p_hlth p_life p_tmp p_poh p_cyc p_rb p_wb p_def p_ext
                 IFS='|' read -r p_media p_model p_cap p_ser p_hlth p_life p_tmp p_poh p_cyc p_rb p_wb p_def p_ext <<<"$parsed"
@@ -4579,22 +4635,8 @@ collect_disks_smart() {
             fi
         fi
 
-        # Fallback to sysfs device info when smartctl is unavailable or virtual disk
-        model_sys=""
-        vend_sys=""
-        [[ -r "/sys/block/$name/device/vendor" ]] && vend_sys=$(clean_dmi_str "$(cat "/sys/block/$name/device/vendor" 2>/dev/null)")
-        [[ -r "/sys/block/$name/device/model" ]] && model_sys=$(clean_dmi_str "$(cat "/sys/block/$name/device/model" 2>/dev/null)")
-        [[ "$vend_sys" == "ATA" ]] && vend_sys=""
-        if [[ -n "$vend_sys" && -n "$model_sys" && "${model_sys,,}" == "${vend_sys,,}"* ]]; then
-            vend_sys=""
-        fi
-        local full_m="${vend_sys}${vend_sys:+ }${model_sys}"
-        full_m=$(printf '%s' "$full_m" | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//')
-        local m_type="SSD"
-        [[ "$name" == nvme* ]] && m_type="NVMe"
-        [[ "$rota" == "1" ]] && m_type="HDD"
-        [[ "${full_m,,}" == *"virtio"* || "$name" == vd* ]] && m_type="VirtIO"
-        printf '%s|%s|%s|%s|||||||0|0|0|%s\n' "$name" "$m_type" "${full_m:-Virtual Disk}" "$cap_fmt" "$nvme_pcie" >>"$out_file"
+        # Fallback to sysfs & bus-aware classification when smartctl is unavailable or device is virtual
+        printf '%s|%s|%s|%s|||||||0|0|0|%s\n' "$name" "$pre_media" "${full_m:-Virtual Disk}" "$cap_fmt" "$nvme_pcie" >>"$out_file"
     done < <(_list_kernel_disks)
 
     # 2. Hardware RAID Controller Passthrough (MegaRAID / HP SmartArray cciss via smartctl --scan-open)
@@ -4629,6 +4671,7 @@ run_memory_benchmark() {
     IFS='|' read -r _ live_av _ _ <<<"$(read_live_mem_kb)"
     ((live_av > 0)) && avail_kb=$live_av
 
+    # Adaptive physical RAM working set (2 buffers = 2 * mb total RAM touched; penetrates large L3 caches & KSM/Zswap)
     local mb=128
     if ((avail_kb > 0 && avail_kb < 131072)); then
         mb=16
@@ -4636,6 +4679,12 @@ run_memory_benchmark() {
         mb=32
     elif ((avail_kb > 0 && avail_kb < 524288)); then
         mb=64
+    elif ((avail_kb >= 8388608)); then
+        mb=1024
+    elif ((avail_kb >= 4194304)); then
+        mb=512
+    elif ((avail_kb >= 1572864)); then
+        mb=256
     fi
 
     local res="" method=""
@@ -4686,11 +4735,17 @@ static double chase(uint64_t*a,uint32_t*pm,size_t sp,size_t st,volatile uint64_t
 }
 static int cmp_d(const void*x,const void*y){double a=*(const double*)x,b=*(const double*)y;return (a>b)-(a<b);}
 int main(int c,char**v){
-    size_t mb=(c>1&&atol(v[1])>=16)?(size_t)atol(v[1]):128,b=mb*1048576ULL,w=b/8;
+    size_t mb=(c>1&&atol(v[1])>=16&&atol(v[1])<=2048)?(size_t)atol(v[1]):128,b=mb*1048576ULL,w=b/8;
     uint64_t *a=malloc(b),*d=malloc(b); if(!a||!d) return 1;
-    memset(a,0x5A,b); memset(d,0xA5,b);
+    uint64_t rng=0x9E3779B97F4A7C15ULL^(uint64_t)b;
+    for(size_t i=0;i<w;i+=4){
+        rng^=rng>>12;rng^=rng<<25;rng^=rng>>27;
+        uint64_t r1=rng*0x2545F4914F6CDD1DULL,r2=r1^((uint64_t)i*0xBF58476D1CE4E5B9ULL);
+        a[i]=r1;a[i+1]=~r2;a[i+2]=r1^0xA5A55A5AA5A55A5AULL;a[i+3]=r2+(uint64_t)i;
+        d[i]=~r1;d[i+1]=r2;d[i+2]=r2^0x5A5AA5A55A5AA5A5ULL;d[i+3]=r1+(uint64_t)i;
+    }
     uint64_t t0=now_ns(),dt=0; size_t p=0;
-    do{volatile uint64_t*q=a;uint64_t x=0x123456789ABCDEF0ULL+p;for(size_t i=0;i<w;i+=4){q[i]=x;q[i+1]=x;q[i+2]=x;q[i+3]=x;}p++;dt=now_ns()-t0;}while(dt<650000000ULL&&p<64);
+    do{volatile uint64_t*q=a;uint64_t x=0x123456789ABCDEF0ULL+p*0x9E3779B97F4A7C15ULL;for(size_t i=0;i<w;i+=4){uint64_t m=x^(uint64_t)i;q[i]=m;q[i+1]=~m;q[i+2]=m+0x55AA55AA55AA55AAULL;q[i+3]=m^0xAA55AA55AA55AA55ULL;}p++;dt=now_ns()-t0;}while(dt<650000000ULL&&p<64);
     double wm=(mb*p*1e9)/(dt?dt:1);
     t0=now_ns();p=0;volatile uint64_t sk=0;
     do{uint64_t s0=0,s1=0,s2=0,s3=0;for(size_t i=0;i<w;i+=4){s0+=a[i];s1+=a[i+1];s2+=a[i+2];s3+=a[i+3];}sk^=(s0+s1+s2+s3);p++;dt=now_ns()-t0;}while(dt<650000000ULL&&p<64);
@@ -4698,7 +4753,7 @@ int main(int c,char**v){
     t0=now_ns();p=0;
     do{memcpy(d,a,b);a[p%w]^=sk;p++;dt=now_ns()-t0;}while(dt<650000000ULL&&p<64);
     double cm=(mb*p*1e9)/(dt?dt:1);
-    size_t dmb=mb>=64?64:mb,l3mb=mb>=8?8:mb,nn=(dmb*1048576ULL)/64;
+    size_t dmb=(mb>=256?256:(mb>=128?128:(mb>=64?64:mb))),l3mb=mb>=8?8:mb,nn=(dmb*1048576ULL)/64;
     uint32_t*pm=malloc(nn*4);
     double l1=chase(a,pm,16384ULL,16000000ULL,&sk);
     double l2=chase(a,pm,262144ULL,10000000ULL,&sk);
@@ -4737,12 +4792,20 @@ CEOF
     # Tier 4: Python3 ctypes libc SIMD memset/memmove + wakeup jitter fallback
     if [[ -z "$res" ]] && command -v python3 >/dev/null 2>&1; then
         res=$( (echo 600 >/proc/self/oom_score_adj 2>/dev/null || true; exec python3 -B - "$mb") 2>/dev/null <<'PYEOF' || true
-import ctypes, sys, time
+import ctypes, os, sys, time
 mb = int(sys.argv[1]) if len(sys.argv) > 1 else 64
 sz = mb * 1024 * 1024
 a = (ctypes.c_char * sz)()
 b = (ctypes.c_char * sz)()
 pa, pb = ctypes.addressof(a), ctypes.addressof(b)
+seed = os.urandom(65536)
+ps = ctypes.c_char_p(seed)
+for off in range(0, sz, 65536):
+    chunk = min(65536, sz - off)
+    ctypes.memmove(pa + off, ps, chunk)
+    ctypes.memmove(pb + off, ps, chunk)
+    a[off] = off & 0xff
+    b[off] = (off ^ 0xa5) & 0xff
 t0 = time.monotonic(); p = 0
 while time.monotonic() - t0 < 0.6 and p < 64:
     ctypes.memset(pa, (p + 0x5a) & 0xff, sz); p += 1
@@ -4774,6 +4837,7 @@ PYEOF
     {
         printf 'method=%s\n' "$method"
         printf 'buffer_mb=%s\n' "$mb"
+        printf 'working_set_mb=%s\n' "$((mb * 2))"
         printf 'write_mbs=%s\n' "$w_mbs"
         printf 'read_mbs=%s\n' "$r_mbs"
         printf 'copy_mbs=%s\n' "$c_mbs"
@@ -4826,32 +4890,258 @@ inspect_block_queue_features() {
 }
 
 # ==============================================================================
-# FIO Daily-Realistic 4-Scenario Disk I/O Benchmark (+ Burst QoS & TRIM Check)
-#   1) r4k_qd1  : 4K RandRead QD1       (single-thread OS/DB random read latency)
-#   2) w4k_qd1  : 4K RandWrite QD1      (single-thread unbuffered random write)
-#   3) rw4k_qd16: 4K Mix 70/30 QD16     (daily multi-service 7:3 R/W + burst QoS scan)
-#   4) seq1m_qd8: 1M SeqRW 50/50 QD8    (sustained large-file sequential throughput)
+# Multi-Disk Deduplicated FIO 4-Scenario Disk I/O Benchmark (Up to 8 GiB Real-Disk Commit)
+#   - Deduplicates mounted partitions by underlying physical leaf block device(s) / ZFS pool
+#   - Adaptive file sizing up to 8 GiB (>= 14 GiB free + fast write pre-probe)
+#   - Double HDD / Stone-Disk protection (SMART/sysfs pre-check + 1s write-speed circuit breaker)
+#   - Enforces --end_fsync=1 on write workloads & Btrfs NOCOW (+C) for true disk commit speed
 # ==============================================================================
-run_fio_or_dd_benchmark() {
-    local out_file="$1"
-    local test_dir="$WORK_ROOT"
-    local part_dev="" part_fs="" part_mnt="" free_kb=0
-    read -r part_dev part_fs free_kb part_mnt < <(df -PTk "$test_dir" 2>/dev/null | awk 'NR==2 {print $1, $2, $5, $7}')
-    [[ "$free_kb" =~ ^[0-9]+$ ]] || free_kb=0
 
-    # Never benchmark tmpfs/ramfs (e.g. Debian 13 mounts /tmp as tmpfs RAM disk!) or tiny partitions
-    if [[ "$part_fs" =~ ^(tmpfs|ramfs|devtmpfs)$ ]] || ((free_kb < 327680)); then
-        local cand_d c_dev c_fs c_kb c_mnt
-        for cand_d in "/var/tmp" "${ORIG_HOME:-}" "/"; do
-            [[ -n "$cand_d" && -d "$cand_d" && -w "$cand_d" ]] || continue
-            read -r c_dev c_fs c_kb c_mnt < <(df -PTk "$cand_d" 2>/dev/null | awk 'NR==2 {print $1, $2, $5, $7}')
-            if [[ ! "$c_fs" =~ ^(tmpfs|ramfs|devtmpfs)$ && "$c_kb" =~ ^[0-9]+$ ]] && ((c_kb >= 200000)); then
-                test_dir="$cand_d"
-                part_dev="$c_dev"; part_fs="$c_fs"; free_kb="$c_kb"; part_mnt="$c_mnt"
-                break
-            fi
-        done
+# Compute adaptive FIO test file size (MiB) from free KiB, HDD flag, pre-probe write MB/s, live RAM KiB & O_DIRECT flag
+compute_adaptive_fio_size_mb() {
+    local avail_kb="${1:-0}" is_hdd="${2:-0}" probe_w_mbs="${3:-0}" live_ram_kb="${4:-0}" direct_flag="${5:-1}"
+    [[ "$avail_kb" =~ ^[0-9]+$ ]] || avail_kb=0
+    [[ "$live_ram_kb" =~ ^[0-9]+$ ]] || live_ram_kb=0
+
+    # When O_DIRECT is unavailable on low-RAM containers (<384 MiB free), keep buffered file at 256 MiB to prevent PageCache OOM
+    if [[ "$direct_flag" == "0" ]] && ((live_ram_kb > 0 && live_ram_kb < 393216)); then
+        printf '256'
+        return 0
     fi
+
+    # Physical HDD protection: never allocate multi-GiB files on spinning rust
+    if [[ "$is_hdd" == "1" ]]; then
+        if ((avail_kb >= 1572864)) && LC_ALL=C awk -v w="${probe_w_mbs:-0}" 'BEGIN { exit !(w + 0 >= 90.0) }'; then
+            printf '512'
+        else
+            printf '256'
+        fi
+        return 0
+    fi
+
+    # Practical free-space ceiling (~55-60% max ratio with >= 1.2 - 6.0 GiB guaranteed free headroom)
+    local space_cap=256
+    if ((avail_kb >= 14680064)); then
+        space_cap=8192
+    elif ((avail_kb >= 7864320)); then
+        space_cap=4096
+    elif ((avail_kb >= 4194304)); then
+        space_cap=2048
+    elif ((avail_kb >= 2306867)); then
+        space_cap=1024
+    elif ((avail_kb >= 1153433)); then
+        space_cap=512
+    fi
+
+    # Speed-gated ceiling from 1s real-commit pre-probe (prevents 60s file-layout stalls on stone-disk VPSes)
+    local speed_cap="$space_cap"
+    if LC_ALL=C awk -v w="${probe_w_mbs:-0}" 'BEGIN { exit !(w + 0 > 0) }'; then
+        speed_cap=$(LC_ALL=C awk -v w="$probe_w_mbs" 'BEGIN {
+            v = w + 0
+            if (v < 70.0) print 256
+            else if (v < 140.0) print 1024
+            else if (v < 300.0) print 2048
+            else if (v < 700.0) print 4096
+            else print 8192
+        }')
+    fi
+
+    if ((speed_cap < space_cap)); then
+        printf '%d' "$speed_cap"
+    else
+        printf '%d' "$space_cap"
+    fi
+}
+
+# Resolve underlying physical leaf block device(s) & HDD flag for a mounted partition/dataset
+# Output: storage_group_key|media_tag|is_hdd(0|1)
+_resolve_mount_storage_group() {
+    local part_dev="$1" part_fs="$2" disks_file="${3:-}"
+    if [[ "$part_fs" == "zfs" && "$part_dev" != /dev/* ]]; then
+        local pool="${part_dev%%/*}"
+        printf 'zfs:%s|ZFS|0\n' "${pool:-zfs}"
+        return 0
+    fi
+    if [[ "$part_dev" != /dev/* ]]; then
+        printf 'fs:%s|%s|0\n' "${part_fs:-fs}" "${part_fs^^}"
+        return 0
+    fi
+
+    local real_dev kname
+    real_dev=$(readlink -f "$part_dev" 2>/dev/null || printf '%s' "$part_dev")
+    kname="${real_dev#/dev/}"
+
+    # Walk /sys/class/block/<kname>/slaves recursively to leaf disks (handles LVM dm-*, LUKS, mdadm)
+    local -a queue=("$kname") leaves=()
+    local -A visited=()
+    local cur sl sname pk
+    while ((${#queue[@]} > 0)); do
+        cur="${queue[0]}"
+        queue=("${queue[@]:1}")
+        [[ -z "$cur" || -n "${visited[$cur]:-}" ]] && continue
+        visited["$cur"]=1
+
+        local has_slave=0
+        if [[ -d "/sys/class/block/$cur/slaves" ]]; then
+            for sl in "/sys/class/block/$cur/slaves"/*; do
+                [[ -e "$sl" ]] || continue
+                sname="${sl##*/}"
+                queue+=("$sname")
+                has_slave=1
+            done
+        fi
+        ((has_slave == 1)) && continue
+
+        # Strip partition suffix to base kernel disk
+        pk=""
+        if [[ -r "/sys/class/block/$cur/partition" ]]; then
+            local pdir
+            pdir=$(readlink -f "/sys/class/block/$cur" 2>/dev/null || true)
+            pdir="${pdir%/*}"
+            pk="${pdir##*/}"
+        fi
+        if [[ -z "$pk" || ! -d "/sys/block/$pk" ]]; then
+            if [[ "$cur" =~ ^(nvme[0-9]+n[0-9]+)p[0-9]+$ ]]; then
+                pk="${BASH_REMATCH[1]}"
+            elif [[ "$cur" =~ ^(mmcblk[0-9]+)p[0-9]+$ ]]; then
+                pk="${BASH_REMATCH[1]}"
+            elif [[ "$cur" =~ ^([a-z]+)([0-9]+)$ && "${BASH_REMATCH[1]}" != "md" && "${BASH_REMATCH[1]}" != "dm" ]]; then
+                pk="${BASH_REMATCH[1]}"
+            else
+                pk="$cur"
+            fi
+        fi
+        leaves+=("$pk")
+    done
+
+    ((${#leaves[@]} == 0)) && leaves=("$kname")
+    local -a sorted_leaves=()
+    mapfile -t sorted_leaves < <(printf '%s\n' "${leaves[@]}" | LC_ALL=C sort -u)
+
+    local grp_key="" is_hdd=0 media_tag="" lf d_med
+    for lf in "${sorted_leaves[@]}"; do
+        grp_key+="${grp_key:++}${lf}"
+        d_med=""
+        if [[ -n "$disks_file" && -s "$disks_file" ]]; then
+            d_med=$(awk -F'|' -v d="$lf" '$1 == d {print $2; exit}' "$disks_file")
+        fi
+        if [[ -z "$d_med" && -d "/sys/block/$lf" ]]; then
+            local lr=0 lv="" lm="" lp=""
+            [[ -r "/sys/block/$lf/queue/rotational" ]] && lr=$(cat "/sys/block/$lf/queue/rotational" 2>/dev/null || echo 0)
+            [[ -r "/sys/block/$lf/device/vendor" ]] && lv=$(clean_dmi_str "$(cat "/sys/block/$lf/device/vendor" 2>/dev/null)")
+            [[ -r "/sys/block/$lf/device/model" ]] && lm=$(clean_dmi_str "$(cat "/sys/block/$lf/device/model" 2>/dev/null)")
+            [[ -e "/sys/block/$lf/device" ]] && lp=$(readlink -f "/sys/block/$lf/device" 2>/dev/null || true)
+            d_med=$(classify_disk_media_type "$lf" "$lr" "${lv}${lv:+ }${lm}" "$lp")
+        fi
+        [[ "$d_med" == "HDD" || "$d_med" == "SAS-HDD" ]] && is_hdd=1
+        [[ -z "$media_tag" && -n "$d_med" ]] && media_tag="$d_med"
+    done
+    ((${#sorted_leaves[@]} > 1)) && media_tag="RAID${media_tag:+/$media_tag}"
+    printf '%s|%s|%d\n' "${grp_key:-$kname}" "${media_tag:-Disk}" "$is_hdd"
+}
+
+# Discover up to 4 independent physical disk / storage-pool benchmark targets (primary system disk first)
+# Output lines: test_dir|part_dev|part_fs|avail_kb|part_mnt|grp_key|media_tag|is_hdd
+discover_fio_targets() {
+    local disks_file="${1:-}"
+    local -a targets=()
+    local -A used_leaves=()
+
+    _mark_group_leaves() {
+        local gk="$1" tok
+        gk="${gk#zfs:}"; gk="${gk#fs:}"
+        local IFS='+'
+        for tok in $gk; do
+            [[ -n "$tok" ]] && used_leaves["$tok"]=1
+        done
+    }
+    _group_overlaps() {
+        local gk="$1" tok
+        if [[ "$gk" == zfs:* || "$gk" == fs:* ]]; then
+            [[ -n "${used_leaves[$gk]:-}" ]] && return 0 || return 1
+        fi
+        local IFS='+'
+        for tok in $gk; do
+            [[ -n "$tok" && -n "${used_leaves[$tok]:-}" ]] && return 0
+        done
+        return 1
+    }
+
+    # 1. Primary target (system/workspace real disk)
+    local p_dir="" p_dev="" p_fs="" p_kb=0 p_mnt="" cand_d c_dev c_fs c_kb c_mnt
+    for cand_d in "$WORK_ROOT" "/var/tmp" "${ORIG_HOME:-}" "/"; do
+        [[ -n "$cand_d" && -d "$cand_d" && -w "$cand_d" ]] || continue
+        read -r c_dev c_fs c_kb c_mnt < <(df -PTk "$cand_d" 2>/dev/null | awk 'NR==2 {print $1, $2, $5, $7}')
+        [[ "$c_kb" =~ ^[0-9]+$ ]] || c_kb=0
+        if [[ ! "$c_fs" =~ ^(tmpfs|ramfs|devtmpfs|squashfs|iso9660|proc|sysfs)$ ]] && ((c_kb >= 200000)); then
+            p_dir="$cand_d"; p_dev="$c_dev"; p_fs="$c_fs"; p_kb="$c_kb"; p_mnt="$c_mnt"
+            break
+        fi
+    done
+    if [[ -z "$p_dir" ]]; then
+        read -r p_dev p_fs p_kb p_mnt < <(df -PTk "$WORK_ROOT" 2>/dev/null | awk 'NR==2 {print $1, $2, $5, $7}')
+        [[ "$p_kb" =~ ^[0-9]+$ ]] || p_kb=0
+        p_dir="$WORK_ROOT"
+    fi
+    local p_grp p_med p_hdd
+    IFS='|' read -r p_grp p_med p_hdd <<<"$(_resolve_mount_storage_group "$p_dev" "$p_fs" "$disks_file")"
+    targets+=("${p_dir}|${p_dev}|${p_fs}|${p_kb}|${p_mnt}|${p_grp}|${p_med}|${p_hdd}")
+    if [[ "$p_grp" == zfs:* || "$p_grp" == fs:* ]]; then
+        used_leaves["$p_grp"]=1
+    else
+        _mark_group_leaves "$p_grp"
+    fi
+
+    # 2. Additional mounted local persistent disks/pools (deduplicated by physical leaf drives, sorted by free space desc)
+    local -A rw_mounts=()
+    if [[ -r /proc/mounts ]]; then
+        local m_pt m_opts _
+        while read -r _ m_pt _ m_opts _; do
+            [[ ",${m_opts}," == *",rw,"* ]] && rw_mounts["$m_pt"]=1
+        done </proc/mounts
+    fi
+
+    local -a extra_cands=()
+    while IFS='|' read -r c_kb c_dev c_fs c_mnt; do
+        [[ -n "$c_mnt" && "$c_kb" =~ ^[0-9]+$ ]] || continue
+        ((c_kb >= 524288)) || continue
+        [[ "$c_fs" =~ ^(ext2|ext3|ext4|xfs|btrfs|zfs|f2fs|jfs|ntfs|exfat|vfat)$ ]] || continue
+        case "$c_mnt" in
+            /boot|/boot/*|/efi|/efi/*|/snap/*|/run/*|/proc/*|/sys/*|/dev/*|*/docker/*|*/containerd/*|*/kubelet/*) continue ;;
+        esac
+        if ((${#rw_mounts[@]} > 0)) && [[ -z "${rw_mounts[$c_mnt]:-}" ]]; then
+            continue
+        fi
+        [[ -d "$c_mnt" && -w "$c_mnt" ]] || continue
+        extra_cands+=("${c_kb}|${c_dev}|${c_fs}|${c_mnt}")
+    done < <(df -PTk 2>/dev/null | awk 'NR>1 && NF>=7 {print $5 "|" $1 "|" $2 "|" $7}' | LC_ALL=C sort -t'|' -k1,1nr)
+
+    local ec e_grp e_med e_hdd t_dir
+    for ec in "${extra_cands[@]}"; do
+        ((${#targets[@]} >= 4)) && break
+        IFS='|' read -r c_kb c_dev c_fs c_mnt <<<"$ec"
+        IFS='|' read -r e_grp e_med e_hdd <<<"$(_resolve_mount_storage_group "$c_dev" "$c_fs" "$disks_file")"
+        _group_overlaps "$e_grp" && continue
+        t_dir="$c_mnt"
+        if [[ "$c_mnt" == "/" && -d "/var/tmp" && -w "/var/tmp" ]]; then
+            local vt_mnt
+            vt_mnt=$(df -PTk /var/tmp 2>/dev/null | awk 'NR==2 {print $7}')
+            [[ "$vt_mnt" == "/" ]] && t_dir="/var/tmp"
+        fi
+        targets+=("${t_dir}|${c_dev}|${c_fs}|${c_kb}|${c_mnt}|${e_grp}|${e_med}|${e_hdd}")
+        if [[ "$e_grp" == zfs:* || "$e_grp" == fs:* ]]; then
+            used_leaves["$e_grp"]=1
+        else
+            _mark_group_leaves "$e_grp"
+        fi
+    done
+
+    printf '%s\n' "${targets[@]}"
+}
+
+run_fio_single_target() {
+    local test_dir="$1" part_dev="$2" part_fs="$3" free_kb="$4" part_mnt="$5" grp_key="$6" media_tag="$7" is_hdd="$8" out_file="$9"
+    [[ "$free_kb" =~ ^[0-9]+$ ]] || free_kb=0
 
     local trim_ok="-1" io_sched=""
     IFS='|' read -r trim_ok io_sched <<<"$(inspect_block_queue_features "$part_dev")"
@@ -4861,6 +5151,9 @@ run_fio_or_dd_benchmark() {
             printf 'engine=skipped\n'
             printf 'reason=low_disk_space\n'
             printf 'partition=%s\n' "$part_dev"
+            printf 'disk_group=%s\n' "$grp_key"
+            printf 'media_tag=%s\n' "$media_tag"
+            printf 'is_hdd=%s\n' "$is_hdd"
             printf 'fstype=%s\n' "$part_fs"
             printf 'mount=%s\n' "$part_mnt"
             printf 'trim_ok=%s\n' "$trim_ok"
@@ -4872,28 +5165,16 @@ run_fio_or_dd_benchmark() {
     local live_fio_av=0
     IFS='|' read -r _ live_fio_av _ _ <<<"$(read_live_mem_kb)"
 
-    # Adaptive test file size: 1024M (>=3GB free), 512M (>=1.2GB free), else 256M (clamped on <256MB RAM)
-    local size_mb=256
-    if ((live_fio_av > 0 && live_fio_av < 262144)); then
-        size_mb=256
-    elif ((free_kb >= 3145728)); then
-        size_mb=1024
-    elif ((free_kb >= 1258291)); then
-        size_mb=512
-    fi
-
     local fio_bin=""
     fio_bin=$(resolve_fio_bin 2>/dev/null || true)
 
     if [[ -n "$fio_bin" ]]; then
-        local tf="$test_dir/.sdp_fio_$$.tmp"
+        local tf="${test_dir%/}/.sdp_fio_$$_${RANDOM}.tmp"
         ACTIVE_TEMP_FILES+=("$tf")
-        local direct_flag=1
-        # ZFS / tmpfs / overlayfs sometimes reject O_DIRECT; test 4M probe first
-        if ! HOME="$WORK_ROOT/home" "$fio_bin" --name=probe --filename="$tf" --rw=write --bs=1M --size=4M --direct=1 --ioengine=psync >/dev/null 2>&1; then
-            direct_flag=0
+        : >"$tf" 2>/dev/null || true
+        if [[ "$part_fs" == "btrfs" ]] && command -v chattr >/dev/null 2>&1; then
+            chattr +C "$tf" 2>/dev/null || true
         fi
-        rm -f "$tf" 2>/dev/null || true
 
         local io_eng="libaio"
         local qd_mix=16 qd_seq=8
@@ -4905,35 +5186,80 @@ run_fio_or_dd_benchmark() {
             qd_mix=1; qd_seq=1
         fi
 
+        # 1-second O_DIRECT + Real-Commit Write Speed Pre-Probe (gates 8 GiB expansion & catches stone-disk HDD mothers)
+        local direct_flag=1 probe_mb=128 probe_out="" probe_w_kbs=0 probe_w_mbs="0"
+        ((is_hdd == 1 || free_kb < 524288)) && probe_mb=64
+        probe_out=$( (echo 600 >/proc/self/oom_score_adj 2>/dev/null || true; HOME="$WORK_ROOT/home" exec "$fio_bin" \
+            --name=preprobe --filename="$tf" --ioengine="$io_eng" --rw=write --bs=1m --iodepth=4 \
+            --size="${probe_mb}M" --runtime=1 --time_based --end_fsync=1 --direct=1 \
+            --output-format=json) 2>/dev/null || true )
+        if [[ -n "$probe_out" && "$probe_out" == *"\"jobs\""* ]]; then
+            probe_w_kbs=$(jq -r '(.jobs[0].write.bw // 0)' <<<"$probe_out" 2>/dev/null || echo 0)
+        fi
+        if ! LC_ALL=C awk -v k="${probe_w_kbs:-0}" 'BEGIN { exit !(k + 0 > 0) }'; then
+            direct_flag=0
+            rm -f "$tf" 2>/dev/null || true
+            : >"$tf" 2>/dev/null || true
+            [[ "$part_fs" == "btrfs" ]] && command -v chattr >/dev/null 2>&1 && chattr +C "$tf" 2>/dev/null || true
+            probe_out=$( (echo 600 >/proc/self/oom_score_adj 2>/dev/null || true; HOME="$WORK_ROOT/home" exec "$fio_bin" \
+                --name=preprobe --filename="$tf" --ioengine="$io_eng" --rw=write --bs=1m --iodepth=2 \
+                --size="${probe_mb}M" --runtime=1 --time_based --end_fsync=1 --direct=0 \
+                --output-format=json) 2>/dev/null || true )
+            if [[ -n "$probe_out" && "$probe_out" == *"\"jobs\""* ]]; then
+                probe_w_kbs=$(jq -r '(.jobs[0].write.bw // 0)' <<<"$probe_out" 2>/dev/null || echo 0)
+            fi
+        fi
+        probe_w_mbs=$(LC_ALL=C awk -v k="${probe_w_kbs:-0}" 'BEGIN { printf "%.1f", (k + 0) / 1024.0 }')
+        rm -f "$tf" 2>/dev/null || true
+
+        local size_mb
+        size_mb=$(compute_adaptive_fio_size_mb "$free_kb" "$is_hdd" "$probe_w_mbs" "$live_fio_av" "$direct_flag")
+
+        : >"$tf" 2>/dev/null || true
+        if [[ "$part_fs" == "btrfs" ]] && command -v chattr >/dev/null 2>&1; then
+            chattr +C "$tf" 2>/dev/null || true
+        fi
+
+        local rt_4k=4 rt_seq=4
+        if ((is_hdd == 1 || size_mb <= 256)); then
+            rt_4k=3; rt_seq=3
+        elif ((size_mb >= 2048)); then
+            rt_4k=4; rt_seq=5
+        fi
+
         local fio_ok=0 burst_qos=0 burst_peak="" burst_floor=""
         {
             printf 'engine=fio\n'
             printf 'partition=%s\n' "$part_dev"
+            printf 'disk_group=%s\n' "$grp_key"
+            printf 'media_tag=%s\n' "$media_tag"
+            printf 'is_hdd=%s\n' "$is_hdd"
             printf 'fstype=%s\n' "$part_fs"
             printf 'mount=%s\n' "$part_mnt"
             printf 'size_mb=%s\n' "$size_mb"
+            printf 'probe_write_mbs=%s\n' "$probe_w_mbs"
             printf 'direct=%s\n' "$direct_flag"
             printf 'trim_ok=%s\n' "$trim_ok"
             printf 'io_sched=%s\n' "$io_sched"
         } >"$out_file"
 
-        local job1_mb=$((size_mb > 256 ? 256 : size_mb))
-        local job2_mb=$((size_mb > 512 ? 512 : size_mb))
-
+        # Execute seq1m_qd8 first so $tf is sequentially laid out across the full ${size_mb}M span with
+        # non-zero LFSR pseudo-random data once, then reused by r4k_qd1, w4k_qd1 & rw4k_qd16!
         local -a fio_specs=(
-            "r4k_qd1|randread|4k|1|1|0|${job1_mb}"
-            "w4k_qd1|randwrite|4k|1|1|0|${job1_mb}"
-            "rw4k_qd16|randrw|4k|${qd_mix}|1|70|${job2_mb}"
-            "seq1m_qd8|rw|1m|${qd_seq}|1|50|${job2_mb}"
+            "seq1m_qd8|rw|1m|${qd_seq}|1|50|${size_mb}|${rt_seq}|1"
+            "r4k_qd1|randread|4k|1|1|0|${size_mb}|${rt_4k}|0"
+            "w4k_qd1|randwrite|4k|1|1|0|${size_mb}|${rt_4k}|1"
+            "rw4k_qd16|randrw|4k|${qd_mix}|1|70|${size_mb}|${rt_4k}|1"
         )
-        local spec sc_key sc_rw sc_bs sc_qd sc_nj sc_mix sc_mb
+        local spec sc_key sc_rw sc_bs sc_qd sc_nj sc_mix sc_mb sc_rt sc_fsync
         local j_out r_kbs w_kbs r_iops w_iops r_lat_us w_lat_us imax imin isamp
         for spec in "${fio_specs[@]}"; do
-            IFS='|' read -r sc_key sc_rw sc_bs sc_qd sc_nj sc_mix sc_mb <<<"$spec"
+            IFS='|' read -r sc_key sc_rw sc_bs sc_qd sc_nj sc_mix sc_mb sc_rt sc_fsync <<<"$spec"
             local -a f_args=(
                 --name="$sc_key" --ioengine="$io_eng" --rw="$sc_rw"
                 --bs="$sc_bs" --iodepth="$sc_qd" --numjobs="$sc_nj"
-                --size="${sc_mb}M" --runtime=4 --time_based --overwrite=1
+                --size="${sc_mb}M" --runtime="$sc_rt" --time_based --overwrite=1
+                --end_fsync="$sc_fsync" --refill_buffers=1
                 --gtod_reduce=0 --direct="$direct_flag" --iopsavgtime=500
                 --filename="$tf" --group_reporting --output-format=json
             )
@@ -4984,13 +5310,16 @@ run_fio_or_dd_benchmark() {
         fi
     fi
 
-    # Native dd Sequential Read/Write Fallback
-    local tf="$test_dir/.sdp_dd_$$.tmp"
+    # Native dd Sequential Read/Write Fallback (immediately deletes temp file)
+    local dd_size_mb
+    dd_size_mb=$(compute_adaptive_fio_size_mb "$free_kb" "$is_hdd" "200" "$live_fio_av" "0")
+    local cnt=$((dd_size_mb > 1024 ? 1024 : dd_size_mb))
+    local tf="${test_dir%/}/.sdp_dd_$$_${RANDOM}.tmp"
     ACTIVE_TEMP_FILES+=("$tf")
-    local cnt=$((size_mb > 512 ? 512 : size_mb))
     local t0 t1 w_mbs="" r_mbs=""
     t0=$(awk '{print $1}' /proc/uptime 2>/dev/null || date +%s)
-    if dd if=/dev/zero of="$tf" bs=1M count="$cnt" conv=fdatasync status=none 2>/dev/null; then
+    if dd if=/dev/urandom of="$tf" bs=1M count="$cnt" conv=fdatasync status=none 2>/dev/null || \
+       dd if=/dev/zero of="$tf" bs=1M count="$cnt" conv=fdatasync status=none 2>/dev/null; then
         t1=$(awk '{print $1}' /proc/uptime 2>/dev/null || date +%s)
         w_mbs=$(awk -v mb="$cnt" -v a="$t0" -v b="$t1" 'BEGIN { dt = b - a; if (dt < 0.01) dt = 0.01; printf "%.1f", mb / dt }')
         t0=$(awk '{print $1}' /proc/uptime 2>/dev/null || date +%s)
@@ -5004,6 +5333,9 @@ run_fio_or_dd_benchmark() {
     {
         printf 'engine=dd\n'
         printf 'partition=%s\n' "$part_dev"
+        printf 'disk_group=%s\n' "$grp_key"
+        printf 'media_tag=%s\n' "$media_tag"
+        printf 'is_hdd=%s\n' "$is_hdd"
         printf 'fstype=%s\n' "$part_fs"
         printf 'mount=%s\n' "$part_mnt"
         printf 'size_mb=%s\n' "$cnt"
@@ -5012,6 +5344,25 @@ run_fio_or_dd_benchmark() {
         printf 'dd_write_mbs=%s\n' "$w_mbs"
         printf 'dd_read_mbs=%s\n' "$r_mbs"
     } >"$out_file"
+}
+
+run_fio_or_dd_benchmark() {
+    local primary_out="$1" disks_file="${2:-}"
+    local out_dir="${primary_out%/*}"
+    local -a targets=()
+    mapfile -t targets < <(discover_fio_targets "$disks_file")
+    local idx=0 t_line t_dir t_dev t_fs t_kb t_mnt t_grp t_med t_hdd kv_f
+    for t_line in "${targets[@]}"; do
+        [[ -z "$t_line" ]] && continue
+        ((idx++))
+        IFS='|' read -r t_dir t_dev t_fs t_kb t_mnt t_grp t_med t_hdd <<<"$t_line"
+        kv_f="${out_dir}/fio_${idx}.kv"
+        run_fio_single_target "$t_dir" "$t_dev" "$t_fs" "$t_kb" "$t_mnt" "$t_grp" "$t_med" "$t_hdd" "$kv_f"
+        if ((idx == 1)); then
+            cp -f "$kv_f" "$primary_out"
+        fi
+    done
+    printf '%d\n' "$idx" >"${out_dir}/fio_count"
 }
 
 # ==============================================================================
@@ -5816,10 +6167,10 @@ run_module_hardware() {
         run_memory_benchmark "$mem_avail_kb" "$dir/membench.kv"
     fi
 
-    # ---------------- Stage 3: FIO Disk Benchmark ----------------
+    # ---------------- Stage 3: FIO Disk Benchmark (Multi-Disk Deduplicated & Up to 8GiB) ----------------
     if [[ $SKIP_FIO -eq 0 ]]; then
         start_spinner "$tag_lbl" "${L[prog_hw_fio]}" 48
-        run_fio_or_dd_benchmark "$dir/fio.kv"
+        run_fio_or_dd_benchmark "$dir/fio.kv" "$dir/disks.list"
     fi
 
     # ---------------- Stage 4: Geekbench 5 CPU Benchmark ----------------
@@ -5836,7 +6187,7 @@ run_module_hardware() {
     fi
 
     # Extract parsed values for rendering
-    local mem_w mem_r mem_c mem_lat mem_l1 mem_l2 mem_l3 jit_p50 jit_p99
+    local mem_w mem_r mem_c mem_lat mem_l1 mem_l2 mem_l3 jit_p50 jit_p99 mem_ws_mb mem_ws_lbl=""
     local ecc_type slots_u slots_t chan_u freq_note edac_on edac_ce edac_ue dimm_sum
     mem_w=$(kv_get "$dir/membench.kv" "write_mbs")
     mem_r=$(kv_get "$dir/membench.kv" "read_mbs")
@@ -5847,6 +6198,8 @@ run_module_hardware() {
     mem_l3=$(kv_get "$dir/membench.kv" "l3_ns")
     jit_p50=$(kv_get "$dir/membench.kv" "jit_p50_us")
     jit_p99=$(kv_get "$dir/membench.kv" "jit_p99_us")
+    mem_ws_mb=$(kv_get "$dir/membench.kv" "working_set_mb")
+    [[ "$mem_ws_mb" =~ ^[0-9]+$ ]] && ((mem_ws_mb > 0)) && mem_ws_lbl=$(fmt_fio_size_mb "$mem_ws_mb")
 
     ecc_type=$(kv_get "$dir/dimm.kv" "ecc_type")
     slots_u=$(kv_get "$dir/dimm.kv" "slots_used")
@@ -5877,17 +6230,15 @@ run_module_hardware() {
     cg_th_delta=$(kv_get "$dir/gb5.kv" "cg_throttled_delta")
     th_ev_delta=$(kv_get "$dir/gb5.kv" "thermal_throttle_delta")
 
-    local fio_eng fio_part fio_fs fio_mnt fio_sz fio_trim fio_sched fio_burst fio_bpeak fio_bfloor
+    local fio_eng fio_fs fio_mnt fio_sz fio_trim fio_sched fio_cnt=0
     fio_eng=$(kv_get "$dir/fio.kv" "engine")
-    fio_part=$(kv_get "$dir/fio.kv" "partition")
     fio_fs=$(kv_get "$dir/fio.kv" "fstype")
     fio_mnt=$(mask_fs_path "$(kv_get "$dir/fio.kv" "mount")")
     fio_sz=$(kv_get "$dir/fio.kv" "size_mb")
     fio_trim=$(kv_get "$dir/fio.kv" "trim_ok")
     fio_sched=$(kv_get "$dir/fio.kv" "io_sched")
-    fio_burst=$(kv_get "$dir/fio.kv" "burst_qos")
-    fio_bpeak=$(kv_get "$dir/fio.kv" "burst_peak_iops")
-    fio_bfloor=$(kv_get "$dir/fio.kv" "burst_floor_iops")
+    [[ -f "$dir/fio_count" ]] && fio_cnt=$(cat "$dir/fio_count" 2>/dev/null || echo 1)
+    [[ "$fio_cnt" =~ ^[0-9]+$ ]] || fio_cnt=1
 
     # Build top summary pill tag for unified Markdown overview
     local virt_short="VPS"
@@ -6204,7 +6555,7 @@ run_module_hardware() {
 
         # Section 3: Memory & DRAM Benchmark
         if ((cn)); then
-            print_section_header "三、内存与吞吐基准"
+            print_section_header "三、内存与吞吐基准${mem_ws_lbl:+ (实测 $mem_ws_lbl)}"
             print_s1_wrapped "物理内存：      " "${mem_line} · Swap: ${swap_line}" "$Font_Green"
             if [[ $is_dedicated -eq 1 && ( -n "$ecc_type" || -n "$dimm_sum" ) ]]; then
                 printf "${Font_Cyan}内存校验：      ${Font_Suffix}"
@@ -6246,7 +6597,7 @@ run_module_hardware() {
                 fi
             fi
         else
-            print_section_header "3. Memory & DRAM Benchmark"
+            print_section_header "3. Memory & DRAM Benchmark${mem_ws_lbl:+ ($mem_ws_lbl)}"
             print_s1_wrapped "RAM & Swap:         " "${mem_line} · Swap: ${swap_line}" "$Font_Green"
             if [[ $is_dedicated -eq 1 && ( -n "$ecc_type" || -n "$dimm_sum" ) ]]; then
                 printf "${Font_Cyan}ECC & Channels:     ${Font_Suffix}"
@@ -6386,90 +6737,130 @@ run_module_hardware() {
             done <"$dir/disks.list"
         fi
 
-        # Section 5: FIO 4-Scenario Disk I/O Benchmark (20 + 13 + 13 + 13 + 13 = 72 cols)
+        # Section 5: Multi-Disk Deduplicated FIO 4-Scenario Disk I/O Benchmark (20 + 13 + 13 + 13 + 13 = 72 cols)
         if [[ $SKIP_FIO -eq 0 ]]; then
-            if ((cn)); then
-                print_section_header "五、磁盘 I/O 基准 (${fio_eng^^}${fio_sz:+ · ${fio_sz}MB})"
-            else
-                print_section_header "5. Disk I/O Benchmark (${fio_eng^^}${fio_sz:+ · ${fio_sz}MB})"
-            fi
-            if [[ "$fio_eng" == "fio" ]]; then
+            local fio_sz_lbl=""
+            [[ -n "$fio_sz" ]] && fio_sz_lbl=$(fmt_fio_size_mb "$fio_sz")
+            if ((fio_cnt > 1)); then
                 if ((cn)); then
-                    printf "${Font_Cyan}${Font_I}%s%s%s%s%s${Font_Suffix}\n" \
-                        "$(pad_cols_right "测试项目" 20)" \
-                        "$(pad_cols_left "读取速度" 13)" \
-                        "$(pad_cols_left "写入速度" 13)" \
-                        "$(pad_cols_left "总 IOPS" 13)" \
-                        "$(pad_cols_left "平均延迟" 13)"
+                    print_section_header "五、磁盘 I/O 基准 (${fio_eng^^} · ${fio_cnt}块独立盘)"
                 else
-                    printf "${Font_Cyan}${Font_I}%s%s%s%s%s${Font_Suffix}\n" \
-                        "$(pad_cols_right "Workload" 20)" \
-                        "$(pad_cols_left "Read BW" 13)" \
-                        "$(pad_cols_left "Write BW" 13)" \
-                        "$(pad_cols_left "Total IOPS" 13)" \
-                        "$(pad_cols_left "Latency" 13)"
+                    print_section_header "5. Disk I/O Benchmark (${fio_eng^^} · ${fio_cnt} Disks)"
                 fi
-                local -a fio_rows=(
-                    "r4k_qd1|4K 单线程读 (QD1)|4K RandRead (QD1)|R"
-                    "w4k_qd1|4K 单线程写 (QD1)|4K RandWrite (QD1)|W"
-                    "rw4k_qd16|4K 混合并发 (QD16)|4K Mix 7:3 (QD16)|RW"
-                    "seq1m_qd8|1M 顺序读写 (QD8)|1M SeqRW (QD8)|RW"
-                )
-                local frow fk fzh fen fmode rk wk ri wi rl wl r_disp w_disp iops_tot lat_s lat_col
-                for frow in "${fio_rows[@]}"; do
-                    IFS='|' read -r fk fzh fen fmode <<<"$frow"
-                    rk=$(kv_get "$dir/fio.kv" "${fk}_r_kbs")
-                    wk=$(kv_get "$dir/fio.kv" "${fk}_w_kbs")
-                    ri=$(kv_get "$dir/fio.kv" "${fk}_r_iops")
-                    wi=$(kv_get "$dir/fio.kv" "${fk}_w_iops")
-                    rl=$(kv_get "$dir/fio.kv" "${fk}_r_lat_us")
-                    wl=$(kv_get "$dir/fio.kv" "${fk}_w_lat_us")
-                    [[ -z "$rk" && -z "$wk" ]] && continue
-                    if [[ "$fmode" == "R" ]]; then
-                        r_disp="$(fmt_rate_kbs "$rk")"; w_disp="-"
-                        iops_tot="$(fmt_iops "$ri")"
-                        lat_s=$(awk -v m="${rl:-0}" 'BEGIN{if(m<=0)printf "-";else if(m>=1000)printf "%.2fms",m/1000.0;else printf "%.0fus",m}')
-                    elif [[ "$fmode" == "W" ]]; then
-                        r_disp="-"; w_disp="$(fmt_rate_kbs "$wk")"
-                        iops_tot="$(fmt_iops "$wi")"
-                        lat_s=$(awk -v m="${wl:-0}" 'BEGIN{if(m<=0)printf "-";else if(m>=1000)printf "%.2fms",m/1000.0;else printf "%.0fus",m}')
-                    else
-                        r_disp="$(fmt_rate_kbs "$rk")"; w_disp="$(fmt_rate_kbs "$wk")"
-                        iops_tot="$(fmt_iops "$(awk -v a="${ri:-0}" -v b="${wi:-0}" 'BEGIN{printf "%.1f",a+b}')")"
-                        lat_s=$(awk -v a="${rl:-0}" -v b="${wl:-0}" 'BEGIN{m=(a+b)/2.0;if(m<=0)printf "-";else if(m>=1000)printf "%.2fms",m/1000.0;else printf "%.0fus",m}')
-                    fi
-                    lat_col="$Font_Green"
-                    [[ "$lat_s" == *ms ]] && awk -v s="${lat_s%ms}" 'BEGIN{exit !(s+0 >= 10.0)}' && lat_col="$Font_Yellow"
-                    printf "${Font_Cyan}%s${Font_Green}%s%s${Font_B}%s${Font_Suffix}${lat_col}%s${Font_Suffix}\n" \
-                        "$(pad_cols_right "$( ((cn)) && echo "$fzh" || echo "$fen" )" 20)" \
-                        "$(pad_cols_left "$r_disp" 13)" \
-                        "$(pad_cols_left "$w_disp" 13)" \
-                        "$(pad_cols_left "$iops_tot" 13)" \
-                        "$(pad_cols_left "$lat_s" 13)"
-                done
-                if [[ "$fio_burst" == "1" ]]; then
+            else
+                if ((cn)); then
+                    print_section_header "五、磁盘 I/O 基准 (${fio_eng^^}${fio_sz_lbl:+ · ${fio_sz_lbl}})"
+                else
+                    print_section_header "5. Disk I/O Benchmark (${fio_eng^^}${fio_sz_lbl:+ · ${fio_sz_lbl}})"
+                fi
+            fi
+
+            local f_idx=1
+            ((fio_cnt < 1)) && fio_cnt=1
+            for ((f_idx = 1; f_idx <= fio_cnt; f_idx++)); do
+                local t_kv="$dir/fio_${f_idx}.kv"
+                [[ -f "$t_kv" ]] || t_kv="$dir/fio.kv"
+                local t_eng t_grp t_med t_fs t_mnt t_sz t_sz_lbl t_burst t_bpeak t_bfloor
+                t_eng=$(kv_get "$t_kv" "engine")
+                t_grp=$(kv_get "$t_kv" "disk_group")
+                t_med=$(kv_get "$t_kv" "media_tag")
+                t_fs=$(kv_get "$t_kv" "fstype")
+                t_mnt=$(mask_fs_path "$(kv_get "$t_kv" "mount")")
+                t_sz=$(kv_get "$t_kv" "size_mb")
+                t_sz_lbl=$(fmt_fio_size_mb "${t_sz:-0}")
+                t_burst=$(kv_get "$t_kv" "burst_qos")
+                t_bpeak=$(kv_get "$t_kv" "burst_peak_iops")
+                t_bfloor=$(kv_get "$t_kv" "burst_floor_iops")
+
+                ((f_idx > 1)) && print_sub_divider 0
+                if ((fio_cnt > 1)); then
+                    local t_title="[#${f_idx} ${t_grp:-disk}${t_med:+ · $t_med}] ${t_mnt:-/}${t_fs:+ ($t_fs)}${t_sz_lbl:+ · 测试文件 $t_sz_lbl}"
+                    ((cn == 0)) && t_title="[#${f_idx} ${t_grp:-disk}${t_med:+ · $t_med}] ${t_mnt:-/}${t_fs:+ ($t_fs)}${t_sz_lbl:+ · File $t_sz_lbl}"
                     if ((cn)); then
-                        print_s1_wrapped "限速检测：      " "触发突发积分桶限速 (峰值 $(fmt_iops "$fio_bpeak") -> 谷值 $(fmt_iops "$fio_bfloor") IOPS)" "$Font_Yellow"
+                        print_s1_wrapped "测试目标：      " "$t_title" "$Font_Yellow"
                     else
-                        print_s1_wrapped "Burst QoS:          " "Burst-bucket throttle ($(fmt_iops "$fio_bpeak") -> $(fmt_iops "$fio_bfloor") IOPS)" "$Font_Yellow"
+                        print_s1_wrapped "Target Disk:        " "$t_title" "$Font_Yellow"
                     fi
                 fi
-            elif [[ "$fio_eng" == "dd" ]]; then
-                local dw dr
-                dw=$(kv_get "$dir/fio.kv" "dd_write_mbs")
-                dr=$(kv_get "$dir/fio.kv" "dd_read_mbs")
-                if ((cn)); then
-                    print_s1_wrapped "顺序读写 (dd)： " "读取 $(fmt_rate_mbs "$dr") · 写入 $(fmt_rate_mbs "$dw")" "$Font_Green"
+
+                if [[ "$t_eng" == "fio" ]]; then
+                    if ((cn)); then
+                        printf "${Font_Cyan}${Font_I}%s%s%s%s%s${Font_Suffix}\n" \
+                            "$(pad_cols_right "测试项目" 20)" \
+                            "$(pad_cols_left "读取速度" 13)" \
+                            "$(pad_cols_left "写入速度" 13)" \
+                            "$(pad_cols_left "总 IOPS" 13)" \
+                            "$(pad_cols_left "平均延迟" 13)"
+                    else
+                        printf "${Font_Cyan}${Font_I}%s%s%s%s%s${Font_Suffix}\n" \
+                            "$(pad_cols_right "Workload" 20)" \
+                            "$(pad_cols_left "Read BW" 13)" \
+                            "$(pad_cols_left "Write BW" 13)" \
+                            "$(pad_cols_left "Total IOPS" 13)" \
+                            "$(pad_cols_left "Latency" 13)"
+                    fi
+                    local -a fio_rows=(
+                        "r4k_qd1|4K 单线程读 (QD1)|4K RandRead (QD1)|R"
+                        "w4k_qd1|4K 单线程写 (QD1)|4K RandWrite (QD1)|W"
+                        "rw4k_qd16|4K 混合并发 (QD16)|4K Mix 7:3 (QD16)|RW"
+                        "seq1m_qd8|1M 顺序读写 (QD8)|1M SeqRW (QD8)|RW"
+                    )
+                    local frow fk fzh fen fmode rk wk ri wi rl wl r_disp w_disp iops_tot lat_s lat_col
+                    for frow in "${fio_rows[@]}"; do
+                        IFS='|' read -r fk fzh fen fmode <<<"$frow"
+                        rk=$(kv_get "$t_kv" "${fk}_r_kbs")
+                        wk=$(kv_get "$t_kv" "${fk}_w_kbs")
+                        ri=$(kv_get "$t_kv" "${fk}_r_iops")
+                        wi=$(kv_get "$t_kv" "${fk}_w_iops")
+                        rl=$(kv_get "$t_kv" "${fk}_r_lat_us")
+                        wl=$(kv_get "$t_kv" "${fk}_w_lat_us")
+                        [[ -z "$rk" && -z "$wk" ]] && continue
+                        if [[ "$fmode" == "R" ]]; then
+                            r_disp="$(fmt_rate_kbs "$rk")"; w_disp="-"
+                            iops_tot="$(fmt_iops "$ri")"
+                            lat_s=$(awk -v m="${rl:-0}" 'BEGIN{if(m<=0)printf "-";else if(m>=1000)printf "%.2fms",m/1000.0;else printf "%.0fus",m}')
+                        elif [[ "$fmode" == "W" ]]; then
+                            r_disp="-"; w_disp="$(fmt_rate_kbs "$wk")"
+                            iops_tot="$(fmt_iops "$wi")"
+                            lat_s=$(awk -v m="${wl:-0}" 'BEGIN{if(m<=0)printf "-";else if(m>=1000)printf "%.2fms",m/1000.0;else printf "%.0fus",m}')
+                        else
+                            r_disp="$(fmt_rate_kbs "$rk")"; w_disp="$(fmt_rate_kbs "$wk")"
+                            iops_tot="$(fmt_iops "$(awk -v a="${ri:-0}" -v b="${wi:-0}" 'BEGIN{printf "%.1f",a+b}')")"
+                            lat_s=$(awk -v a="${rl:-0}" -v b="${wl:-0}" 'BEGIN{m=(a+b)/2.0;if(m<=0)printf "-";else if(m>=1000)printf "%.2fms",m/1000.0;else printf "%.0fus",m}')
+                        fi
+                        lat_col="$Font_Green"
+                        [[ "$lat_s" == *ms ]] && awk -v s="${lat_s%ms}" 'BEGIN{exit !(s+0 >= 10.0)}' && lat_col="$Font_Yellow"
+                        printf "${Font_Cyan}%s${Font_Green}%s%s${Font_B}%s${Font_Suffix}${lat_col}%s${Font_Suffix}\n" \
+                            "$(pad_cols_right "$( ((cn)) && echo "$fzh" || echo "$fen" )" 20)" \
+                            "$(pad_cols_left "$r_disp" 13)" \
+                            "$(pad_cols_left "$w_disp" 13)" \
+                            "$(pad_cols_left "$iops_tot" 13)" \
+                            "$(pad_cols_left "$lat_s" 13)"
+                    done
+                    if [[ "$t_burst" == "1" ]]; then
+                        if ((cn)); then
+                            print_s1_wrapped "限速检测：      " "触发突发积分桶限速 (峰值 $(fmt_iops "$t_bpeak") -> 谷值 $(fmt_iops "$t_bfloor") IOPS)" "$Font_Yellow"
+                        else
+                            print_s1_wrapped "Burst QoS:          " "Burst-bucket throttle ($(fmt_iops "$t_bpeak") -> $(fmt_iops "$t_bfloor") IOPS)" "$Font_Yellow"
+                        fi
+                    fi
+                elif [[ "$t_eng" == "dd" ]]; then
+                    local dw dr
+                    dw=$(kv_get "$t_kv" "dd_write_mbs")
+                    dr=$(kv_get "$t_kv" "dd_read_mbs")
+                    if ((cn)); then
+                        print_s1_wrapped "顺序读写 (dd)： " "读取 $(fmt_rate_mbs "$dr") · 写入 $(fmt_rate_mbs "$dw")" "$Font_Green"
+                    else
+                        print_s1_wrapped "Sequential dd:      " "Read $(fmt_rate_mbs "$dr") · Write $(fmt_rate_mbs "$dw")" "$Font_Green"
+                    fi
                 else
-                    print_s1_wrapped "Sequential dd:      " "Read $(fmt_rate_mbs "$dr") · Write $(fmt_rate_mbs "$dw")" "$Font_Green"
+                    if ((cn)); then
+                        print_s1_wrapped "测试状态：      " "跳过 (可用空间 <200MB)" "$Font_Yellow"
+                    else
+                        print_s1_wrapped "Status:             " "Skipped (<200MB free)" "$Font_Yellow"
+                    fi
                 fi
-            else
-                if ((cn)); then
-                    print_s1_wrapped "测试状态：      " "跳过 (可用空间 <200MB)" "$Font_Yellow"
-                else
-                    print_s1_wrapped "Status:             " "Skipped (<200MB free)" "$Font_Yellow"
-                fi
-            fi
+            done
         fi
 
         # Section 6: Geekbench 5 (Strict 16 + 48 col pixel-aligned blocks & objective tiers)
@@ -6630,32 +7021,67 @@ run_module_hardware() {
         END { printf "]" }' "$dir/disks.list")
     fi
 
-    local fio_json="null"
-    if [[ "$fio_eng" == "fio" ]]; then
-        fio_json=$(jq -cn \
-            --arg part "$fio_part" --arg fs "$fio_fs" \
-            --arg trim "$fio_trim" --arg sched "$fio_sched" --arg burst "$fio_burst" \
-            --arg r_qd1 "$(kv_get "$dir/fio.kv" "r4k_qd1_r_kbs")" --arg ri_qd1 "$(kv_get "$dir/fio.kv" "r4k_qd1_r_iops")" --arg rl_qd1 "$(kv_get "$dir/fio.kv" "r4k_qd1_r_lat_us")" \
-            --arg w_qd1 "$(kv_get "$dir/fio.kv" "w4k_qd1_w_kbs")" --arg wi_qd1 "$(kv_get "$dir/fio.kv" "w4k_qd1_w_iops")" --arg wl_qd1 "$(kv_get "$dir/fio.kv" "w4k_qd1_w_lat_us")" \
-            --arg r_q16 "$(kv_get "$dir/fio.kv" "rw4k_qd16_r_kbs")" --arg w_q16 "$(kv_get "$dir/fio.kv" "rw4k_qd16_w_kbs")" --arg ri_q16 "$(kv_get "$dir/fio.kv" "rw4k_qd16_r_iops")" --arg wi_q16 "$(kv_get "$dir/fio.kv" "rw4k_qd16_w_iops")" \
-            --arg r_1m "$(kv_get "$dir/fio.kv" "seq1m_qd8_r_kbs")" --arg w_1m "$(kv_get "$dir/fio.kv" "seq1m_qd8_w_kbs")" --arg ri_1m "$(kv_get "$dir/fio.kv" "seq1m_qd8_r_iops")" --arg wi_1m "$(kv_get "$dir/fio.kv" "seq1m_qd8_w_iops")" \
-            '{
-                engine: "fio", partition: $part, filesystem: $fs,
-                trimSupported: (if $trim=="1" then true elif $trim=="0" then false else null end),
-                scheduler: (if $sched=="" then null else $sched end),
-                burstBucketThrottled: ($burst == "1"),
-                workloads: {
-                    "randread_4k_qd1":     { readKBps: ($r_qd1|tonumber? // 0), readIOPS: ($ri_qd1|tonumber? // 0), latencyUs: ($rl_qd1|tonumber? // 0) },
-                    "randwrite_4k_qd1":    { writeKBps: ($w_qd1|tonumber? // 0), writeIOPS: ($wi_qd1|tonumber? // 0), latencyUs: ($wl_qd1|tonumber? // 0) },
-                    "randrw_70_30_4k_qd16":{ readKBps: ($r_q16|tonumber? // 0), writeKBps: ($w_q16|tonumber? // 0), readIOPS: ($ri_q16|tonumber? // 0), writeIOPS: ($wi_q16|tonumber? // 0) },
-                    "seqrw_1m_qd8":        { readKBps: ($r_1m|tonumber? // 0),  writeKBps: ($w_1m|tonumber? // 0),  readIOPS: ($ri_1m|tonumber? // 0),  writeIOPS: ($wi_1m|tonumber? // 0) }
-                }
-            }')
-    elif [[ "$fio_eng" == "dd" ]]; then
-        fio_json=$(jq -cn \
-            --arg dw "$(kv_get "$dir/fio.kv" "dd_write_mbs")" \
-            --arg dr "$(kv_get "$dir/fio.kv" "dd_read_mbs")" \
-            '{ engine: "dd", readMBps: ($dr|tonumber? // null), writeMBps: ($dw|tonumber? // null) }')
+    _build_single_fio_json() {
+        local f_kv="$1"
+        local f_eng
+        f_eng=$(kv_get "$f_kv" "engine")
+        if [[ "$f_eng" == "fio" ]]; then
+            jq -cn \
+                --arg part "$(kv_get "$f_kv" "partition")" \
+                --arg grp "$(kv_get "$f_kv" "disk_group")" \
+                --arg med "$(kv_get "$f_kv" "media_tag")" \
+                --arg fs "$(kv_get "$f_kv" "fstype")" \
+                --arg mnt "$(mask_fs_path "$(kv_get "$f_kv" "mount")")" \
+                --arg sz "$(kv_get "$f_kv" "size_mb")" \
+                --arg trim "$(kv_get "$f_kv" "trim_ok")" \
+                --arg sched "$(kv_get "$f_kv" "io_sched")" \
+                --arg burst "$(kv_get "$f_kv" "burst_qos")" \
+                --arg r_qd1 "$(kv_get "$f_kv" "r4k_qd1_r_kbs")" --arg ri_qd1 "$(kv_get "$f_kv" "r4k_qd1_r_iops")" --arg rl_qd1 "$(kv_get "$f_kv" "r4k_qd1_r_lat_us")" \
+                --arg w_qd1 "$(kv_get "$f_kv" "w4k_qd1_w_kbs")" --arg wi_qd1 "$(kv_get "$f_kv" "w4k_qd1_w_iops")" --arg wl_qd1 "$(kv_get "$f_kv" "w4k_qd1_w_lat_us")" \
+                --arg r_q16 "$(kv_get "$f_kv" "rw4k_qd16_r_kbs")" --arg w_q16 "$(kv_get "$f_kv" "rw4k_qd16_w_kbs")" --arg ri_q16 "$(kv_get "$f_kv" "rw4k_qd16_r_iops")" --arg wi_q16 "$(kv_get "$f_kv" "rw4k_qd16_w_iops")" \
+                --arg r_1m "$(kv_get "$f_kv" "seq1m_qd8_r_kbs")" --arg w_1m "$(kv_get "$f_kv" "seq1m_qd8_w_kbs")" --arg ri_1m "$(kv_get "$f_kv" "seq1m_qd8_r_iops")" --arg wi_1m "$(kv_get "$f_kv" "seq1m_qd8_w_iops")" \
+                '{
+                    engine: "fio", partition: $part, diskGroup: (if $grp=="" then null else $grp end),
+                    mediaTag: (if $med=="" then null else $med end), filesystem: $fs,
+                    mount: (if $mnt=="" then null else $mnt end), fileSizeMB: ($sz|tonumber? // null),
+                    trimSupported: (if $trim=="1" then true elif $trim=="0" then false else null end),
+                    scheduler: (if $sched=="" then null else $sched end),
+                    burstBucketThrottled: ($burst == "1"),
+                    workloads: {
+                        "randread_4k_qd1":     { readKBps: ($r_qd1|tonumber? // 0), readIOPS: ($ri_qd1|tonumber? // 0), latencyUs: ($rl_qd1|tonumber? // 0) },
+                        "randwrite_4k_qd1":    { writeKBps: ($w_qd1|tonumber? // 0), writeIOPS: ($wi_qd1|tonumber? // 0), latencyUs: ($wl_qd1|tonumber? // 0) },
+                        "randrw_70_30_4k_qd16":{ readKBps: ($r_q16|tonumber? // 0), writeKBps: ($w_q16|tonumber? // 0), readIOPS: ($ri_q16|tonumber? // 0), writeIOPS: ($wi_q16|tonumber? // 0) },
+                        "seqrw_1m_qd8":        { readKBps: ($r_1m|tonumber? // 0),  writeKBps: ($w_1m|tonumber? // 0),  readIOPS: ($ri_1m|tonumber? // 0),  writeIOPS: ($wi_1m|tonumber? // 0) }
+                    }
+                }'
+        elif [[ "$f_eng" == "dd" ]]; then
+            jq -cn \
+                --arg part "$(kv_get "$f_kv" "partition")" \
+                --arg grp "$(kv_get "$f_kv" "disk_group")" \
+                --arg sz "$(kv_get "$f_kv" "size_mb")" \
+                --arg dw "$(kv_get "$f_kv" "dd_write_mbs")" \
+                --arg dr "$(kv_get "$f_kv" "dd_read_mbs")" \
+                '{ engine: "dd", partition: $part, diskGroup: (if $grp=="" then null else $grp end), fileSizeMB: ($sz|tonumber? // null), readMBps: ($dr|tonumber? // null), writeMBps: ($dw|tonumber? // null) }'
+        else
+            printf 'null'
+        fi
+    }
+
+    local fio_json="null" fio_arr_json="[]"
+    if [[ $SKIP_FIO -eq 0 ]]; then
+        fio_json=$(_build_single_fio_json "$dir/fio.kv")
+        fio_arr_json=$(
+            local f_i first_j=1 item_j
+            printf "["
+            for ((f_i = 1; f_i <= fio_cnt; f_i++)); do
+                [[ -f "$dir/fio_${f_i}.kv" ]] || continue
+                item_j=$(_build_single_fio_json "$dir/fio_${f_i}.kv")
+                [[ "$item_j" == "null" || -z "$item_j" ]] && continue
+                [[ $first_j -eq 1 ]] && first_j=0 || printf ","
+                printf "%s" "$item_j"
+            done
+            printf "]"
+        )
     fi
 
     HW_JSON=$(jq -cn \
@@ -6688,11 +7114,12 @@ run_module_hardware() {
         --argjson swap_tot_kb "$swap_tot_kb" \
         --arg ecc "$ecc_type" \
         --arg dimm "$dimm_sum" \
-        --arg mw "$mem_w" --arg mr "$mem_r" --arg mc "$mem_c" --arg ml "$mem_lat" \
+        --arg mw "$mem_w" --arg mr "$mem_r" --arg mc "$mem_c" --arg ml "$mem_lat" --arg mws "$mem_ws_mb" \
         --arg ml1 "$mem_l1" --arg ml2 "$mem_l2" --arg ml3 "$mem_l3" \
         --arg raid "$raid_summary" \
         --argjson disks "$disks_json" \
         --argjson fio "$fio_json" \
+        --argjson fio_arr "$fio_arr_json" \
         --arg gb_s "$gb_single" --arg gb_m "$gb_multi" --arg gb_u "$gb_url" --arg gb_src "$gb_src" \
         '{
             version: $ver,
@@ -6723,6 +7150,7 @@ run_module_hardware() {
                 ecc: (if $ecc=="" then null else $ecc end),
                 dimmSummary: (if $dimm=="" then null else $dimm end),
                 benchmark: {
+                    workingSetMB: ($mws|tonumber? // null),
                     readMBps: ($mr|tonumber? // null),
                     writeMBps: ($mw|tonumber? // null),
                     copyMBps: ($mc|tonumber? // null),
@@ -6735,7 +7163,8 @@ run_module_hardware() {
             storage: {
                 raid: (if $raid=="" then null else $raid end),
                 disks: $disks,
-                benchmark: $fio
+                benchmark: $fio,
+                benchmarks: $fio_arr
             },
             geekbench5: {
                 singleCore: ($gb_s|tonumber? // null),
@@ -6927,7 +7356,7 @@ run_module_hardware() {
 #           (Synchronized from ip-quality/ip.sh)
 # ==============================================================================
 
-IP_MOD_VERSION="v2026.12.24.1"
+IP_MOD_VERSION="v2026.12.25"
 
 # ----------------------------- DNS Unlock Method Check ------------------------
 check_dns_unlock_method() {
@@ -7240,6 +7669,523 @@ resolve_consensus_geo_cc() {
     else
         printf '%s' "${fallback_cc^^}"
     fi
+}
+
+# Match target IPv4/IPv6 against an RFC 8805 Geofeed CSV stream (longest-prefix match)
+# Output: cc|region|city|postal
+resolve_rfc8805_geofeed_entry() {
+    local target_ip="$1"
+    LC_ALL=C awk -v TIP="$target_ip" '
+    function trim(s) { gsub(/^[ \t\r"]+|[" \t\r]+$/, "", s); return s }
+    function hex2val(h,   i, c, v, p) {
+        v = 0; h = tolower(h)
+        for (i = 1; i <= length(h); i++) {
+            c = substr(h, i, 1)
+            p = index("0123456789abcdef", c)
+            if (p == 0) return -1
+            v = v * 16 + (p - 1)
+        }
+        return v
+    }
+    function v4_to_u32(s,   n, a, i, v) {
+        n = split(s, a, ".")
+        if (n != 4) return -1
+        v = 0
+        for (i = 1; i <= 4; i++) {
+            if (a[i] !~ /^[0-9]+$/) return -1
+            if (a[i] + 0 < 0 || a[i] + 0 > 255) return -1
+            v = v * 256 + (a[i] + 0)
+        }
+        return v
+    }
+    function v6_to_bin(s, out,   pos, ls, rs, nl, nr, la, ra, i, z, idx, g, b, k, v) {
+        sub(/%.*/, "", s)
+        pos = index(s, "::"); idx = 0
+        if (pos > 0) {
+            ls = substr(s, 1, pos - 1); rs = substr(s, pos + 2)
+            nl = (ls == "" ? 0 : split(ls, la, ":"))
+            nr = (rs == "" ? 0 : split(rs, ra, ":"))
+            z = 8 - nl - nr
+            if (z < 1) return 0
+            for (i = 1; i <= nl; i++) g[++idx] = la[i]
+            for (i = 1; i <= z; i++)  g[++idx] = "0"
+            for (i = 1; i <= nr; i++) g[++idx] = ra[i]
+        } else {
+            idx = split(s, g, ":")
+        }
+        if (idx != 8) return 0
+        b = ""
+        for (i = 1; i <= 8; i++) {
+            v = hex2val(g[i])
+            if (v < 0 || v > 65535) return 0
+            for (k = 32768; k >= 1; k = int(k / 2)) {
+                if (v >= k) { b = b "1"; v -= k } else { b = b "0" }
+            }
+        }
+        out[1] = b
+        return 1
+    }
+    BEGIN {
+        is_v6 = (index(TIP, ":") > 0 ? 1 : 0)
+        ok_t = (is_v6 ? v6_to_bin(TIP, tb) : ((tu32 = v4_to_u32(TIP)) >= 0))
+        if (is_v6 && ok_t) tbin = tb[1]
+        best_plen = -1; best_out = ""
+    }
+    ok_t {
+        line = $0
+        sub(/#.*/, "", line)
+        gsub(/\r$/, "", line)
+        if (line ~ /^[ \t]*$/) next
+        nf = split(line, f, ",")
+        if (nf < 2) next
+        pfx = trim(f[1])
+        slash = index(pfx, "/")
+        if (slash <= 0) next
+        net = substr(pfx, 1, slash - 1)
+        plen = substr(pfx, slash + 1) + 0
+        matched = 0
+        if (is_v6) {
+            if (index(net, ":") > 0 && plen >= 0 && plen <= 128 && plen >= best_plen) {
+                if (v6_to_bin(net, nb) && substr(tbin, 1, plen) == substr(nb[1], 1, plen)) matched = 1
+            }
+        } else {
+            if (index(net, ":") == 0 && plen >= 0 && plen <= 32 && plen >= best_plen) {
+                nu32 = v4_to_u32(net)
+                if (nu32 >= 0) {
+                    if (plen == 0) matched = 1
+                    else {
+                        div = 2 ^ (32 - plen)
+                        if (int(tu32 / div) == int(nu32 / div)) matched = 1
+                    }
+                }
+            }
+        }
+        if (matched) {
+            cc = toupper(trim(f[2]))
+            reg = (nf >= 3 ? trim(f[3]) : "")
+            sub(/^[A-Za-z][A-Za-z]-/, "", reg)
+            cty = (nf >= 4 ? trim(f[4]) : "")
+            pst = (nf >= 5 ? trim(f[5]) : "")
+            if (cc != "" || cty != "") {
+                best_plen = plen
+                best_out = cc "|" reg "|" cty "|" pst
+            }
+        }
+    }
+    END { if (best_out != "") print best_out }'
+}
+
+# Translate common US states / global hosting regions & datacenter cities to Chinese when winning GeoIP source is English
+translate_geo_region_zh() {
+    local r="$1"
+    case "${r,,}" in
+        "alabama"|"al") echo "亚拉巴马州" ;;
+        "alaska"|"ak") echo "阿拉斯加州" ;;
+        "arizona"|"az") echo "亚利桑那州" ;;
+        "arkansas"|"ar") echo "阿肯色州" ;;
+        "california"|"ca") echo "加利福尼亚州" ;;
+        "colorado"|"co") echo "科罗拉多州" ;;
+        "connecticut"|"ct") echo "康涅狄格州" ;;
+        "delaware"|"de") echo "特拉华州" ;;
+        "district of columbia"|"washington, d.c."|"dc") echo "华盛顿哥伦比亚特区" ;;
+        "florida"|"fl") echo "佛罗里达州" ;;
+        "georgia"|"ga") echo "佐治亚州" ;;
+        "hawaii"|"hi") echo "夏威夷州" ;;
+        "idaho"|"id") echo "爱达荷州" ;;
+        "illinois"|"il") echo "伊利诺伊州" ;;
+        "indiana"|"in") echo "印第安纳州" ;;
+        "iowa"|"ia") echo "艾奥瓦州" ;;
+        "kansas"|"ks") echo "堪萨斯州" ;;
+        "kentucky"|"ky") echo "肯塔基州" ;;
+        "louisiana"|"la") echo "路易斯安那州" ;;
+        "maine"|"me") echo "缅因州" ;;
+        "maryland"|"md") echo "马里兰州" ;;
+        "massachusetts"|"ma") echo "马萨诸塞州" ;;
+        "michigan"|"mi") echo "密歇根州" ;;
+        "minnesota"|"mn") echo "明尼苏达州" ;;
+        "mississippi"|"ms") echo "密西西比州" ;;
+        "missouri"|"mo") echo "密苏里州" ;;
+        "montana"|"mt") echo "蒙大拿州" ;;
+        "nebraska"|"ne") echo "内布拉斯加州" ;;
+        "nevada"|"nv") echo "内华达州" ;;
+        "new hampshire"|"nh") echo "新罕布什尔州" ;;
+        "new jersey"|"nj") echo "新泽西州" ;;
+        "new mexico"|"nm") echo "新墨西哥州" ;;
+        "new york"|"ny") echo "纽约州" ;;
+        "north carolina"|"nc") echo "北卡罗来纳州" ;;
+        "north dakota"|"nd") echo "北达科他州" ;;
+        "ohio"|"oh") echo "俄亥俄州" ;;
+        "oklahoma"|"ok") echo "俄克拉荷马州" ;;
+        "oregon"|"or") echo "俄勒冈州" ;;
+        "pennsylvania"|"pa") echo "宾夕法尼亚州" ;;
+        "rhode island"|"ri") echo "罗得岛州" ;;
+        "south carolina"|"sc") echo "南卡罗来纳州" ;;
+        "south dakota"|"sd") echo "南达科他州" ;;
+        "tennessee"|"tn") echo "田纳西州" ;;
+        "texas"|"tx") echo "得克萨斯州" ;;
+        "utah"|"ut") echo "犹他州" ;;
+        "vermont"|"vt") echo "佛蒙特州" ;;
+        "virginia"|"va") echo "弗吉尼亚州" ;;
+        "washington"|"wa") echo "华盛顿州" ;;
+        "west virginia"|"wv") echo "西弗吉尼亚州" ;;
+        "wisconsin"|"wi") echo "威斯康星州" ;;
+        "wyoming"|"wy") echo "怀俄明州" ;;
+        "ontario") echo "安大略省" ;;
+        "quebec"|"québec") echo "魁北克省" ;;
+        "british columbia") echo "不列颠哥伦比亚省" ;;
+        "england") echo "英格兰" ;;
+        "scotland") echo "苏格兰" ;;
+        "hesse"|"hessen") echo "黑森州" ;;
+        "bavaria"|"bayern") echo "巴伐利亚州" ;;
+        "north rhine-westphalia"|"nordrhein-westfalen") echo "北莱茵-威斯特法伦州" ;;
+        "north holland"|"noord-holland") echo "北荷兰省" ;;
+        "south holland"|"zuid-holland") echo "南荷兰省" ;;
+        "ile-de-france"|"île-de-france") echo "法兰西岛" ;;
+        "hauts-de-france") echo "上法兰西大区" ;;
+        "grand est") echo "大东部大区" ;;
+        "provence-alpes-cote d'azur"|"provence-alpes-côte d'azur") echo "普罗旺斯-阿尔卑斯-蓝色海岸" ;;
+        "saxony"|"sachsen") echo "萨克森州" ;;
+        "zurich"|"zürich") echo "苏黎世州" ;;
+        "vienna"|"wien") echo "维也纳" ;;
+        "tokyo") echo "东京都" ;;
+        "osaka") echo "大阪府" ;;
+        "seoul") echo "首尔特别市" ;;
+        "new south wales") echo "新南威尔士州" ;;
+        "victoria") echo "维多利亚州" ;;
+        "hong kong") echo "香港" ;;
+        "singapore") echo "新加坡" ;;
+        "taipei"|"taipei city") echo "台北市" ;;
+        *) printf '%s' "$r" ;;
+    esac
+}
+
+translate_geo_city_zh() {
+    local c="$1"
+    case "${c,,}" in
+        "kansas city"|"north kansas city") echo "堪萨斯城" ;;
+        "st. louis"|"saint louis"|"st louis") echo "圣路易斯" ;;
+        "seattle") echo "西雅图" ;;
+        "spokane") echo "斯波坎" ;;
+        "portland") echo "波特兰" ;;
+        "hillsboro") echo "希尔斯伯勒" ;;
+        "los angeles") echo "洛杉矶" ;;
+        "san jose") echo "圣何塞" ;;
+        "san francisco") echo "旧金山" ;;
+        "santa clara") echo "圣克拉拉" ;;
+        "fremont") echo "弗里蒙特" ;;
+        "san diego") echo "圣迭戈" ;;
+        "sacramento") echo "萨克拉门托" ;;
+        "las vegas") echo "拉斯维加斯" ;;
+        "phoenix") echo "凤凰城" ;;
+        "salt lake city") echo "盐湖城" ;;
+        "denver") echo "丹佛" ;;
+        "dallas") echo "达拉斯" ;;
+        "houston") echo "休斯敦" ;;
+        "austin") echo "奥斯汀" ;;
+        "san antonio") echo "圣安东尼奥" ;;
+        "chicago") echo "芝加哥" ;;
+        "minneapolis") echo "明尼阿波利斯" ;;
+        "detroit") echo "底特律" ;;
+        "columbus") echo "哥伦布" ;;
+        "cleveland") echo "克利夫兰" ;;
+        "indianapolis") echo "印第安纳波利斯" ;;
+        "nashville") echo "纳什维尔" ;;
+        "atlanta") echo "亚特兰大" ;;
+        "miami") echo "迈阿密" ;;
+        "tampa") echo "坦帕" ;;
+        "orlando") echo "奥兰多" ;;
+        "jacksonville") echo "杰克逊维尔" ;;
+        "charlotte") echo "夏洛特" ;;
+        "raleigh") echo "罗利" ;;
+        "ashburn") echo "阿什本" ;;
+        "reston") echo "雷斯顿" ;;
+        "manassas") echo "马纳萨斯" ;;
+        "norfolk") echo "诺福克" ;;
+        "washington"|"washington, d.c.") echo "华盛顿" ;;
+        "baltimore") echo "巴尔的摩" ;;
+        "philadelphia") echo "费城" ;;
+        "pittsburgh") echo "匹兹堡" ;;
+        "new york"|"new york city") echo "纽约" ;;
+        "buffalo") echo "布法罗" ;;
+        "secaucus") echo "锡考克斯" ;;
+        "newark") echo "纽瓦克" ;;
+        "piscataway") echo "皮斯卡塔韦" ;;
+        "clifton") echo "克利夫顿" ;;
+        "boston") echo "波士顿" ;;
+        "toronto") echo "多伦多" ;;
+        "montreal"|"montréal") echo "蒙特利尔" ;;
+        "vancouver") echo "温哥华" ;;
+        "london") echo "伦敦" ;;
+        "manchester") echo "曼彻斯特" ;;
+        "coventry") echo "考文垂" ;;
+        "amsterdam") echo "阿姆斯特丹" ;;
+        "rotterdam") echo "鹿特丹" ;;
+        "frankfurt"|"frankfurt am main") echo "法兰克福" ;;
+        "nuremberg"|"nürnberg") echo "纽伦堡" ;;
+        "falkenstein") echo "法尔肯施泰因" ;;
+        "munich"|"münchen") echo "慕尼黑" ;;
+        "berlin") echo "柏林" ;;
+        "dusseldorf"|"düsseldorf") echo "杜塞尔多夫" ;;
+        "paris") echo "巴黎" ;;
+        "roubaix") echo "鲁贝" ;;
+        "gravelines") echo "格拉沃利讷" ;;
+        "strasbourg") echo "斯特拉斯堡" ;;
+        "marseille") echo "马赛" ;;
+        "zurich"|"zürich") echo "苏黎世" ;;
+        "geneva"|"genève") echo "日内瓦" ;;
+        "vienna"|"wien") echo "维也纳" ;;
+        "milan"|"milano") echo "米兰" ;;
+        "rome"|"roma") echo "罗马" ;;
+        "madrid") echo "马德里" ;;
+        "barcelona") echo "巴塞罗那" ;;
+        "lisbon"|"lisboa") echo "里斯本" ;;
+        "brussels"|"bruxelles") echo "布鲁塞尔" ;;
+        "luxembourg") echo "卢森堡" ;;
+        "dublin") echo "都柏林" ;;
+        "stockholm") echo "斯德哥尔摩" ;;
+        "oslo") echo "奥斯陆" ;;
+        "helsinki") echo "赫尔辛基" ;;
+        "copenhagen") echo "哥本哈根" ;;
+        "warsaw"|"warszawa") echo "华沙" ;;
+        "prague"|"praha") echo "布拉格" ;;
+        "bucharest") echo "布加勒斯特" ;;
+        "budapest") echo "布达佩斯" ;;
+        "sofia") echo "索非亚" ;;
+        "istanbul") echo "伊斯坦布尔" ;;
+        "moscow") echo "莫斯科" ;;
+        "dubai") echo "迪拜" ;;
+        "mumbai") echo "孟买" ;;
+        "pune") echo "浦那" ;;
+        "chennai") echo "金奈" ;;
+        "bengaluru"|"bangalore") echo "班加罗尔" ;;
+        "singapore") echo "新加坡" ;;
+        "kuala lumpur") echo "吉隆坡" ;;
+        "bangkok") echo "曼谷" ;;
+        "jakarta") echo "雅加达" ;;
+        "manila") echo "马尼拉" ;;
+        "ho chi minh city") echo "胡志明市" ;;
+        "hanoi") echo "河内" ;;
+        "hong kong"|"central") echo "香港" ;;
+        "taipei") echo "台北" ;;
+        "taichung") echo "台中" ;;
+        "kaohsiung") echo "高雄" ;;
+        "tokyo") echo "东京" ;;
+        "osaka") echo "大阪" ;;
+        "seoul") echo "首尔" ;;
+        "sydney") echo "悉尼" ;;
+        "melbourne") echo "墨尔本" ;;
+        "auckland") echo "奥克兰" ;;
+        "sao paulo"|"são paulo") echo "圣保罗" ;;
+        "santiago") echo "圣地亚哥" ;;
+        "mexico city") echo "墨西哥城" ;;
+        "johannesburg") echo "约翰内斯堡" ;;
+        *) printf '%s' "$c" ;;
+    esac
+}
+
+# Resolve a single ATOMIC geolocation tuple across up to 7 GeoIP databases + RFC 8805 Geofeed + PTR hints.
+# Never mixes city/state from one DB with postal code/coordinates/timezone from a conflicting DB.
+# Input stdin lines: source|weight|cc|region_en|city_en|post|lat|lon|tz|region_zh|city_zh
+# Args: <consensus_cc> <ptr_host> <gf_tuple: cc|reg|city|post> <lang_code>
+# Output: region_disp|city_disp|post|lat|lon|tz
+resolve_consensus_geo_tuple() {
+    local target_cc="$1" ptr_host="$2" gf_tuple="$3" lang_c="${4:-cn}"
+    local raw_res
+    raw_res=$(LC_ALL=C awk -F'|' -v TCC="${target_cc^^}" -v PTR="${ptr_host,,}" -v GF="$gf_tuple" '
+    function norm_city(s,   r) {
+        r = tolower(s)
+        sub(/[ \t]+am[ \t]+main$/, "", r)
+        sub(/^new york city$/, "newyork", r)
+        sub(/^saint[ \t]+/, "st ", r)
+        sub(/^st\.[ \t]*/, "st ", r)
+        gsub(/[^a-z0-9]/, "", r)
+        return r
+    }
+    function is_num_coord(la, lo,   a, o) {
+        if (la !~ /^-?[0-9]+(\.[0-9]+)?$/ || lo !~ /^-?[0-9]+(\.[0-9]+)?$/) return 0
+        a = la + 0; o = lo + 0
+        if (a < -90 || a > 90 || o < -180 || o > 180) return 0
+        if (a > -0.01 && a < 0.01 && o > -0.01 && o < 0.01) return 0
+        return 1
+    }
+    function close_coords(la1, lo1, la2, lo2, max_deg,   dlat, ml, c, dlon) {
+        if (!is_num_coord(la1, lo1) || !is_num_coord(la2, lo2)) return 0
+        dlat = (la1 + 0) - (la2 + 0)
+        if (dlat < 0) dlat = -dlat
+        if (dlat > max_deg) return 0
+        ml = ((la1 + 0) + (la2 + 0)) * 0.5
+        if (ml < 0) ml = -ml
+        c = 1.0 - (ml / 90.0) * 0.45
+        dlon = ((lo1 + 0) - (lo2 + 0)) * c
+        if (dlon < 0) dlon = -dlon
+        return ((dlat * dlat + dlon * dlon) <= (max_deg * max_deg))
+    }
+    function ptr_matches_city(ptr, nc) {
+        if (ptr == "" || nc == "") return 0
+        if (index(ptr, nc) > 0 && length(nc) >= 4) return 1
+        if (nc == "kansascity" && ptr ~ /(^|[^a-z])(mci|mkc)([^a-z]|$)/) return 1
+        if (nc == "seattle" && ptr ~ /(^|[^a-z])sea([^a-z]|$)/) return 1
+        if (nc == "losangeles" && ptr ~ /(^|[^a-z])lax([^a-z]|$)/) return 1
+        if (nc == "sanjose" && ptr ~ /(^|[^a-z])sjc([^a-z]|$)/) return 1
+        if (nc == "sanfrancisco" && ptr ~ /(^|[^a-z])sfo([^a-z]|$)/) return 1
+        if (nc == "dallas" && ptr ~ /(^|[^a-z])(dfw|dal)([^a-z]|$)/) return 1
+        if (nc == "chicago" && ptr ~ /(^|[^a-z])(ord|chi)([^a-z]|$)/) return 1
+        if (nc == "ashburn" && ptr ~ /(^|[^a-z])(iad|ash|wdc)([^a-z]|$)/) return 1
+        if ((nc == "newyork" || nc == "secaucus" || nc == "newark") && ptr ~ /(^|[^a-z])(nyc|ewr|jfk|lga)([^a-z]|$)/) return 1
+        if (nc == "miami" && ptr ~ /(^|[^a-z])mia([^a-z]|$)/) return 1
+        if (nc == "atlanta" && ptr ~ /(^|[^a-z])atl([^a-z]|$)/) return 1
+        if (nc == "phoenix" && ptr ~ /(^|[^a-z])phx([^a-z]|$)/) return 1
+        if (nc == "denver" && ptr ~ /(^|[^a-z])den([^a-z]|$)/) return 1
+        if (nc == "saltlakecity" && ptr ~ /(^|[^a-z])slc([^a-z]|$)/) return 1
+        if (nc == "frankfurt" && ptr ~ /(^|[^a-z])fra([^a-z]|$)/) return 1
+        if (nc == "amsterdam" && ptr ~ /(^|[^a-z])ams([^a-z]|$)/) return 1
+        if (nc == "london" && ptr ~ /(^|[^a-z])(lon|lhr)([^a-z]|$)/) return 1
+        if (nc == "paris" && ptr ~ /(^|[^a-z])(par|cdg)([^a-z]|$)/) return 1
+        if (nc == "zurich" && ptr ~ /(^|[^a-z])zrh([^a-z]|$)/) return 1
+        if (nc == "vienna" && ptr ~ /(^|[^a-z])vie([^a-z]|$)/) return 1
+        if (nc == "tokyo" && ptr ~ /(^|[^a-z])(tyo|nrt|hnd)([^a-z]|$)/) return 1
+        if (nc == "osaka" && ptr ~ /(^|[^a-z])(osa|kix)([^a-z]|$)/) return 1
+        if (nc == "hongkong" && ptr ~ /(^|[^a-z])hkg([^a-z]|$)/) return 1
+        if (nc == "taipei" && ptr ~ /(^|[^a-z])tpe([^a-z]|$)/) return 1
+        if (nc == "singapore" && ptr ~ /(^|[^a-z])(sin|sgp)([^a-z]|$)/) return 1
+        if (nc == "sydney" && ptr ~ /(^|[^a-z])syd([^a-z]|$)/) return 1
+        return 0
+    }
+    BEGIN {
+        n = 0; has_tcc = 0; has_city = 0
+        gf_cc = ""; gf_reg = ""; gf_city = ""; gf_post = ""; gf_nc = ""
+        if (GF != "") {
+            ng = split(GF, ga, "|")
+            gf_cc = toupper(ga[1])
+            gf_reg = (ng >= 2 ? ga[2] : "")
+            gf_city = (ng >= 3 ? ga[3] : "")
+            gf_post = (ng >= 4 ? ga[4] : "")
+            if (TCC != "" && gf_cc != "" && gf_cc != TCC) {
+                gf_cc = ""; gf_reg = ""; gf_city = ""; gf_post = ""
+            }
+            gf_nc = norm_city(gf_city)
+        }
+    }
+    NF >= 8 {
+        c_cc = toupper($3)
+        c_reg = $4; c_cty = $5; c_pst = $6; c_lat = $7; c_lon = $8; c_tz = $9
+        c_rzh = (NF >= 10 ? $10 : ""); c_czh = (NF >= 11 ? $11 : "")
+        if (c_cty == "" && !is_num_coord(c_lat, c_lon)) next
+        n++
+        src[n] = $1; wt[n] = ($2 + 0 > 0 ? $2 + 0 : 1.0)
+        cc[n] = c_cc; reg[n] = c_reg; cty[n] = c_cty; nc[n] = norm_city(c_cty)
+        pst[n] = c_pst; lat[n] = c_lat; lon[n] = c_lon; tz[n] = c_tz
+        rzh[n] = c_rzh; czh[n] = c_czh
+        if (TCC != "" && c_cc == TCC) {
+            has_tcc = 1
+            if (nc[n] != "") has_city = 1
+        } else if (TCC == "" && nc[n] != "") {
+            has_city = 1
+        }
+    }
+    END {
+        m = 0
+        for (i = 1; i <= n; i++) {
+            if (has_tcc && cc[i] != TCC) continue
+            if (has_city && nc[i] == "") continue
+            valid[++m] = i
+        }
+        if (m == 0) {
+            if (gf_city != "") printf "%s|%s|%s|||%s|%s|\n", gf_reg, gf_city, gf_post, "", ""
+            exit
+        }
+
+        n_cl = 0
+        for (k = 1; k <= m; k++) {
+            i = valid[k]
+            placed = 0
+            for (c = 1; c <= n_cl; c++) {
+                rep = cl_rep[c]
+                if ((nc[i] != "" && nc[i] == nc[rep]) || close_coords(lat[i], lon[i], lat[rep], lon[rep], 0.58)) {
+                    cl_id[k] = c
+                    cl_score[c] += wt[i]
+                    placed = 1
+                    break
+                }
+            }
+            if (!placed) {
+                n_cl++
+                cl_rep[n_cl] = i
+                cl_id[k] = n_cl
+                cl_score[n_cl] = wt[i]
+            }
+        }
+
+        best_c = 1; best_sc = -1; gf_matched_c = 0
+        for (c = 1; c <= n_cl; c++) {
+            rep = cl_rep[c]
+            if (gf_nc != "" && nc[rep] == gf_nc) {
+                cl_score[c] += 3.5
+                gf_matched_c = c
+            }
+            if (ptr_matches_city(PTR, nc[rep])) {
+                cl_score[c] += 1.5
+            }
+            if (cl_score[c] > best_sc) {
+                best_sc = cl_score[c]
+                best_c = c
+            }
+        }
+
+        if (gf_city != "" && gf_matched_c == 0 && best_sc < 3.0) {
+            printf "%s|%s|%s|||||\n", gf_reg, gf_city, gf_post
+            exit
+        }
+
+        # Pick highest-weight anchor inside the winning cluster (preferring full city+coords)
+        anc = 0; anc_w = -1
+        for (k = 1; k <= m; k++) {
+            if (cl_id[k] != best_c) continue
+            i = valid[k]
+            eff_w = wt[i] + (is_num_coord(lat[i], lon[i]) ? 0.25 : 0) + (tz[i] != "" ? 0.1 : 0)
+            if (eff_w > anc_w) { anc_w = eff_w; anc = i }
+        }
+        if (anc == 0) anc = cl_rep[best_c]
+
+        o_reg = reg[anc]; o_cty = cty[anc]; o_pst = pst[anc]
+        o_lat = (is_num_coord(lat[anc], lon[anc]) ? lat[anc] : "")
+        o_lon = (is_num_coord(lat[anc], lon[anc]) ? lon[anc] : "")
+        o_tz  = tz[anc]
+        o_rzh = rzh[anc]; o_czh = czh[anc]
+
+        if (best_c == gf_matched_c && gf_post != "" && o_pst == "") o_pst = gf_post
+
+        # Fill any missing attributes STRICTLY from members inside the SAME winning cluster
+        for (k = 1; k <= m; k++) {
+            if (cl_id[k] != best_c) continue
+            i = valid[k]
+            if (o_reg == "" && reg[i] != "") o_reg = reg[i]
+            if (o_cty == "" && cty[i] != "") o_cty = cty[i]
+            if (o_pst == "" && pst[i] != "") o_pst = pst[i]
+            if (o_lat == "" && is_num_coord(lat[i], lon[i])) { o_lat = lat[i]; o_lon = lon[i] }
+            if (o_tz  == "" && tz[i] != "")  o_tz = tz[i]
+            if (o_rzh == "" && rzh[i] != "") o_rzh = rzh[i]
+            if (o_czh == "" && czh[i] != "") o_czh = czh[i]
+        }
+        printf "%s|%s|%s|%s|%s|%s|%s|%s\n", o_reg, o_cty, o_pst, o_lat, o_lon, o_tz, o_rzh, o_czh
+    }')
+
+    local o_reg="" o_cty="" o_pst="" o_lat="" o_lon="" o_tz="" o_rzh="" o_czh=""
+    IFS='|' read -r o_reg o_cty o_pst o_lat o_lon o_tz o_rzh o_czh <<<"$raw_res"
+    local disp_reg="$o_reg" disp_cty="$o_cty"
+    if [[ "$lang_c" == "cn" ]]; then
+        if [[ -n "$o_rzh" ]]; then
+            disp_reg="$o_rzh"
+        elif [[ -n "$o_reg" ]]; then
+            disp_reg=$(translate_geo_region_zh "$o_reg")
+        fi
+        if [[ -n "$o_czh" ]]; then
+            disp_cty="$o_czh"
+        elif [[ -n "$o_cty" ]]; then
+            disp_cty=$(translate_geo_city_zh "$o_cty")
+        fi
+    fi
+    printf '%s|%s|%s|%s|%s|%s\n' "$disp_reg" "$disp_cty" "$o_pst" "$o_lat" "$o_lon" "$o_tz"
 }
 
 # Determine Native IP (1) vs Broadcast/Anycast IP (0) strictly from authoritative
@@ -7641,6 +8587,7 @@ probe_authoritative_rir() {
                  ([.[]? | select((.key|ascii_downcase) as $k | $k=="route" or $k=="route6") | clean(.value)][0] // "") as $rp |
                  .[]? | select((.key|ascii_downcase) as $k | $k=="mnt-by" or $k=="remarks") | {p: $rp, m: clean(.value)})
              ] | map(. + {l: detect_lease(.m)}) | map(select(.l != "")) | .[0] // null) as $lease |
+            ([ $last[]? | select((.key|ascii_downcase) as $k | $k=="geofeed" or $k=="remarks") | clean(.value) | capture("(?<u0>https://[A-Za-z0-9._~:/?#\\[\\]@!$&()*+,;=%-]+\\.(?:csv|txt))"; "i") | .u0 ][0] // "") as $wgf |
             "w_pfx=" + clean($wpfx),
             "w_netname=" + clean($wnet),
             "w_org_strict=" + clean($worg_strict),
@@ -7649,6 +8596,7 @@ probe_authoritative_rir() {
             "w_status=" + clean($wstatus),
             "w_mnt=" + clean($wmnt),
             "w_date=" + (clean($wdt) | if length >= 10 then .[0:10] elif length >= 7 then .[0:7] else . end),
+            "w_geofeed=" + $wgf,
             "irr_descr=" + $irr_descr,
             "auth_lease_matched=" + (if $lease != null then "true" else "" end),
             "auth_lease_name=" + (if $lease != null then $lease.l else "" end),
@@ -7758,6 +8706,16 @@ probe_authoritative_rir() {
          else empty end)
     ' <<<"$raw_hops" >"$sub_dir/bgp" 2>/dev/null || true
 
+    local gf_url="" gf_tuple="" gf_re='^https://[A-Za-z0-9._~:/?#@!$&()*+,;=%-]+$'
+    [[ -f "$sub_dir/whois" ]] && gf_url=$(sed -n 's/^w_geofeed=//p' "$sub_dir/whois" | head -n 1)
+    if [[ "$gf_url" =~ $gf_re ]]; then
+        local gf_csv
+        gf_csv=$(curl_aux -fsSL --max-time 3 -r 0-262143 "$gf_url" 2>/dev/null || true)
+        if [[ -n "$gf_csv" ]] && declare -F resolve_rfc8805_geofeed_entry >/dev/null 2>&1; then
+            gf_tuple=$(resolve_rfc8805_geofeed_entry "$ip" <<<"$gf_csv" || true)
+        fi
+    fi
+
     {
         echo "auth_asn=$cur_asn"
         echo "bgp_pfx=$bgp_pfx"
@@ -7766,6 +8724,7 @@ probe_authoritative_rir() {
         echo "rir_date=$final_rir_date"
         echo "rir_cc=$rir_cc"
         echo "bgp_anycast=$(cat "$sub_dir/bgp_anycast" 2>/dev/null || echo 0)"
+        [[ -n "$gf_tuple" ]] && echo "gf_tuple=$gf_tuple"
         [[ -f "$sub_dir/rdap_as" ]] && cat "$sub_dir/rdap_as"
         [[ -f "$sub_dir/rdap_ip" ]] && cat "$sub_dir/rdap_ip"
         [[ -f "$sub_dir/whois" ]] && cat "$sub_dir/whois"
@@ -7806,9 +8765,16 @@ probe_db_ipregistry() {
     fi
     jq -r '
         def b(x): if x == null then "" else (x|tostring) end;
+        def s(x): if x == null then "" else (x|tostring|gsub("[\r\n|]"; " ")) end;
         "utype=" + (.connection.type // ""),
         "ctype=" + (.company.type // ""),
         "cc=" + (.location.country.code // ""),
+        "region=" + s(.location.region.name),
+        "city=" + s(.location.city),
+        "post=" + s(.location.postal),
+        "lat=" + b(.location.latitude),
+        "lon=" + b(.location.longitude),
+        "tz=" + s(.time_zone.id),
         "ptr=" + (.hostname // ""),
         "proxy=" + b(.security.is_proxy or .security.is_residential_proxy),
         "tor=" + b(.security.is_tor or .security.is_tor_exit),
@@ -7898,10 +8864,18 @@ probe_db_ipinfo() {
     fi
     jq -r '
         def b(x): if x == null then "" else (x|tostring) end;
+        def s(x): if x == null then "" else (x|tostring|gsub("[\r\n|]"; " ")) end;
         .data as $d |
+        (($d.loc // "") | split(",")) as $ll |
         ($d.asn.type // "") as $at |
         ($d.company.type // $at) as $ct |
         "cc=" + ($d.country // ""),
+        "region=" + s($d.region),
+        "city=" + s($d.city),
+        "post=" + s($d.postal),
+        "lat=" + (if ($ll|length) >= 2 then ($ll[0]|gsub("[[:space:]]";"")) else "" end),
+        "lon=" + (if ($ll|length) >= 2 then ($ll[1]|gsub("[[:space:]]";"")) else "" end),
+        "tz=" + s($d.timezone),
         "ctype=" + $ct,
         "utype=" + (
             if $d.privacy.tor == true then "tor"
@@ -7932,7 +8906,14 @@ probe_db_ipwhois() {
     fi
     jq -r '
         def b(x): if x == null then "" else (x|tostring) end;
+        def s(x): if x == null then "" else (x|tostring|gsub("[\r\n|]"; " ")) end;
         "cc=" + (.country_code // ""),
+        "region=" + s(.region),
+        "city=" + s(.city),
+        "post=" + s(.postal),
+        "lat=" + b(.latitude),
+        "lon=" + b(.longitude),
+        "tz=" + (if (.timezone | type) == "object" then s(.timezone.id) else s(.timezone) end),
         "proxy=" + b(.security.proxy),
         "tor=" + b(.security.tor),
         "vpn=" + b(.security.vpn),
@@ -7949,7 +8930,14 @@ probe_db_ipquery() {
     fi
     jq -r '
         def b(x): if x == null then "" else (x|tostring) end;
+        def s(x): if x == null then "" else (x|tostring|gsub("[\r\n|]"; " ")) end;
         "cc=" + (.location.country_code // ""),
+        "region=" + s(.location.state),
+        "city=" + s(.location.city),
+        "post=" + s(.location.zipcode),
+        "lat=" + b(.location.latitude),
+        "lon=" + b(.location.longitude),
+        "tz=" + s(.location.timezone),
         "score=" + b(.risk.risk_score),
         "proxy=" + b(.risk.is_proxy),
         "tor=" + b(.risk.is_tor),
@@ -7969,7 +8957,14 @@ probe_db_ipapi_com() {
     fi
     jq -r '
         def b(x): if x == null then "" else (x|tostring) end;
+        def s(x): if x == null then "" else (x|tostring|gsub("[\r\n|]"; " ")) end;
         "cc=" + (.countryCode // ""),
+        "region=" + s(.regionName),
+        "city=" + s(.city),
+        "post=" + s(.zip),
+        "lat=" + b(.lat),
+        "lon=" + b(.lon),
+        "tz=" + s(.timezone),
         "ptr=" + (.reverse // ""),
         "proxy=" + b(.proxy),
         "srv=" + b(.hosting),
@@ -8475,14 +9470,13 @@ probe_ai_meta() {
     ) &
     wait
 
-    local resp="" ig_body="" code="" body="" meta_cc="" is_allowed="" tos_reg=""
+    local resp="" ig_body="" code="" body="" meta_cc="" ig_cc="" is_allowed="" tos_reg=""
     [[ -f "$ai_f" ]] && resp=$(cat "$ai_f")
     [[ -f "$ig_f" ]] && ig_body=$(cat "$ig_f")
     rm -f "$ai_f" "$ig_f"
 
     if [[ -n "$ig_body" ]]; then
-        meta_cc=$(printf '%s' "$ig_body" | sed -n 's/.*"PolarisSiteData",\[\],{"country_code":"\([A-Z]\{2\}\)".*/\1/p' | head -n 1)
-        [[ -z "$meta_cc" ]] && meta_cc=$(printf '%s' "$ig_body" | grep -oE '"country_code":"[A-Z]{2}"' | head -n 1 | cut -d'"' -f4)
+        ig_cc=$(printf '%s' "$ig_body" | sed -n 's/.*"PolarisSiteData",\[\],{[^}]*"country_code":"\([A-Z]\{2\}\)".*/\1/p' | head -n 1)
     fi
 
     if [[ -n "$resp" ]]; then
@@ -8491,20 +9485,36 @@ probe_ai_meta() {
     fi
     if [[ -n "$body" ]]; then
         is_allowed=$(printf '%s' "$body" | grep -oE '\\?"isAllowed\\?":(true|false)' | head -n 1 | grep -oE '(true|false)' || true)
-        if [[ -z "$meta_cc" ]]; then
-            tos_reg=$(printf '%s' "$body" | sed -n 's/.*\\"isAllowed\\":[^,]*,\\"blockReason\\":[^,]*,\\"tosRegion\\":\\"\([A-Z]\{2\}\)\\".*/\1/p' | head -n 1)
-            [[ "$tos_reg" == "UK" ]] && tos_reg="GB"
-            [[ "$tos_reg" != "EU" ]] && meta_cc="$tos_reg"
+        tos_reg=$(printf '%s' "$body" | grep -oE '\\?"isAllowed\\?":(true|false),\\?"blockReason\\?":[^,]+,\\?"tosRegion\\?":\\?"[A-Z]{2,3}\\?"' | head -n 1 | grep -oE '[A-Z]{2,3}\\?"$' | tr -d '\\"' || true)
+        [[ "$tos_reg" == "UK" ]] && tos_reg="GB"
+        [[ "$tos_reg" == "EU" || "$tos_reg" == "ROW" ]] && tos_reg=""
+    fi
+
+    if [[ "$is_allowed" == "true" && -n "$tos_reg" ]]; then
+        meta_cc="$tos_reg"
+    else
+        meta_cc="${ig_cc:-$tos_reg}"
+    fi
+
+    if [[ -z "$code" || "$code" == "000" ]]; then
+        [[ "$stack" == "6" && -z "$meta_cc" ]] && write_media_res "$out" "noipv6" "" "" "" || write_media_res "$out" "bad" "$meta_cc" "" "$meta_cc"
+        return
+    fi
+
+    if [[ "$is_allowed" == "false" || "$body" == *"AbraGeoBlockedErrorRoot"* || "${body,,}" == *"not yet available in your country"* ]]; then
+        if [[ "$meta_cc" == "CN" ]]; then
+            write_media_res "$out" "cn" "CN" "" "CN"
+        else
+            write_media_res "$out" "no" "$meta_cc" "" "$meta_cc"
         fi
+        return
+    elif [[ "$is_allowed" == "true" ]]; then
+        write_media_res "$out" "yes" "$meta_cc" "$mth" "$meta_cc"
+        return
     fi
 
     if [[ "$meta_cc" == "CN" ]]; then
         write_media_res "$out" "cn" "CN" "" "CN"
-        return
-    fi
-
-    if [[ -z "$code" || "$code" == "000" ]]; then
-        write_media_res "$out" "bad" "$meta_cc" "" "$meta_cc"
         return
     fi
 
@@ -8514,9 +9524,7 @@ probe_ai_meta() {
             return ;;
     esac
 
-    if [[ "$is_allowed" == "false" || "$body" == *"AbraGeoBlockedErrorRoot"* || "${body,,}" == *"not yet available in your country"* ]]; then
-        write_media_res "$out" "no" "$meta_cc" "" "$meta_cc"
-    elif [[ "$is_allowed" == "true" || ( "$code" == "200" && ( "$body" == *"KadabraRootContainer"* || "$body" == *"AbraRoot"* ) ) ]]; then
+    if [[ "$code" == "200" && ( "$body" == *"KadabraRootContainer"* || "$body" == *"AbraRoot"* ) ]]; then
         write_media_res "$out" "yes" "$meta_cc" "$mth" "$meta_cc"
     elif [[ "$code" == "403" || "$code" == "451" ]]; then
         write_media_res "$out" "no" "$meta_cc" "" "$meta_cc"
@@ -8524,6 +9532,136 @@ probe_ai_meta() {
         write_media_res "$out" "limited" "$meta_cc" "" "$meta_cc"
     else
         write_media_res "$out" "bad" "$meta_cc" "" "$meta_cc"
+    fi
+}
+
+# ==============================================================================
+# Stage 2B: Passive, Single-Shot Search & High-Sensitivity Web Access Probes
+# Strictly passive HTTP status / official API checks (zero CAPTCHA/Turnstile interaction,
+# zero repeated/advanced search queries that could degrade IP reputation).
+# ==============================================================================
+
+probe_web_google_search() {
+    local stack="$1" out="$2"
+    if [[ "$stack" == "6" && -z "$(resolve_aaaa "www.google.com")" ]]; then
+        write_media_res "$out" "noipv6" "" "" "no_aaaa"
+        return 0
+    fi
+    local hdr_f="${out}.h" body_f="${out}.b" code="" loc_hdr="" reg="" rc=0
+    code=$(curl_s "$stack" "https://www.google.com/search?q=linux&hl=en" \
+        -sS -o "$body_f" -D "$hdr_f" --max-time 7 -A "$UA_CHROME" \
+        -H "Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8" \
+        -H "Accept-Language: en-US,en;q=0.9" \
+        -b "CONSENT=YES+cb.20220301-11-p0.en+FX+700" \
+        -w "%{http_code}" 2>/dev/null) || rc=$?
+    [[ -f "$hdr_f" ]] && loc_hdr=$(awk 'tolower($1)=="location:" {print $2; exit}' "$hdr_f" | tr -d '\r')
+    if [[ "$code" == "200" && -s "$body_f" ]]; then
+        local foot
+        foot=$(sed -n 's/.*class="[^"]*O3yKUb[^"]*"[^>]*>[[:space:]]*\([^<]*\)[[:space:]]*<.*/\1/p' "$body_f" | head -n 1)
+        [[ -n "$foot" ]] && reg=$(country_name_to_iso2 "$foot")
+    fi
+    if [[ "$code" == "429" || "$loc_hdr" == *"/sorry/"* ]] || \
+       { [[ -f "$body_f" ]] && grep -qiE '/sorry/index|g-recaptcha|unusual traffic from your computer' "$body_f" 2>/dev/null; }; then
+        rm -f "$hdr_f" "$body_f"
+        write_media_res "$out" "captcha" "$reg" "" "google_sorry"
+        return 0
+    fi
+    rm -f "$hdr_f" "$body_f"
+    if [[ "$code" == "200" || "$code" == "301" || "$code" == "302" ]]; then
+        write_media_res "$out" "pass" "$reg" "" "http_${code}"
+    elif [[ "$code" == "403" ]]; then
+        write_media_res "$out" "no" "$reg" "" "http_403"
+    elif [[ "$stack" == "6" && "$rc" -eq 6 ]]; then
+        write_media_res "$out" "noipv6" "" "" "no_aaaa"
+    else
+        write_media_res "$out" "bad" "$reg" "" "http_${code:-000}"
+    fi
+}
+
+probe_web_duckduckgo() {
+    local stack="$1" out="$2"
+    if [[ "$stack" == "6" && -z "$(resolve_aaaa "html.duckduckgo.com")" ]]; then
+        write_media_res "$out" "noipv6" "" "" "no_aaaa"
+        return 0
+    fi
+    local body_f="${out}.b" code="" rc=0
+    code=$(curl_s "$stack" "https://html.duckduckgo.com/html/?q=linux" \
+        -sS -o "$body_f" --max-time 7 -A "$UA_CHROME" \
+        -H "Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8" \
+        -H "Accept-Language: en-US,en;q=0.9" \
+        -w "%{http_code}" 2>/dev/null) || rc=$?
+    if [[ "$code" == "202" || "$code" == "418" || "$code" == "429" ]] || \
+       { [[ -f "$body_f" ]] && grep -qiE 'anomaly-modal|cc=botnet|bots use DuckDuckGo' "$body_f" 2>/dev/null; }; then
+        rm -f "$body_f"
+        write_media_res "$out" "captcha" "" "" "ddg_challenge"
+        return 0
+    fi
+    rm -f "$body_f"
+    if [[ "$code" == "200" ]]; then
+        write_media_res "$out" "pass" "" "" "http_200"
+    elif [[ "$code" == "403" ]]; then
+        write_media_res "$out" "no" "" "" "http_403"
+    elif [[ "$stack" == "6" && "$rc" -eq 6 ]]; then
+        write_media_res "$out" "noipv6" "" "" "no_aaaa"
+    else
+        write_media_res "$out" "bad" "" "" "http_${code:-000}"
+    fi
+}
+
+probe_web_cloudflare_edge() {
+    local stack="$1" out="$2"
+    local trace_txt="" cf_loc="" cf_colo="" hdr_f="${out}.h" code=""
+    trace_txt=$(curl_s "$stack" "https://www.cloudflare.com/cdn-cgi/trace" -fsS --max-time 5 -A "$UA_CHROME" 2>/dev/null || true)
+    if [[ -n "$trace_txt" ]]; then
+        cf_loc=$(sed -n 's/^loc=//p' <<<"$trace_txt" | head -n 1 | tr -d '\r')
+        cf_colo=$(sed -n 's/^colo=//p' <<<"$trace_txt" | head -n 1 | tr -d '\r')
+    fi
+    code=$(curl_s "$stack" "https://stackoverflow.com/questions" \
+        -sS -o /dev/null -D "$hdr_f" --max-time 7 -A "$UA_CHROME" \
+        -H "Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8" \
+        -H "Accept-Language: en-US,en;q=0.9" \
+        -w "%{http_code}" 2>/dev/null || true)
+    if [[ -f "$hdr_f" ]] && grep -qiE '^cf-mitigated:[[:space:]]*challenge' "$hdr_f" 2>/dev/null; then
+        rm -f "$hdr_f"
+        write_media_res "$out" "captcha" "$cf_loc" "" "${cf_colo:-cf_challenge}"
+        return 0
+    fi
+    rm -f "$hdr_f"
+    if [[ "$code" == "200" || "$code" == "301" || "$code" == "302" ]]; then
+        write_media_res "$out" "pass" "$cf_loc" "" "${cf_colo:-http_200}"
+    elif [[ "$code" == "403" || "$code" == "429" || "$code" == "503" ]]; then
+        write_media_res "$out" "captcha" "$cf_loc" "" "${cf_colo:-http_${code}}"
+    elif [[ -n "$cf_loc" ]]; then
+        write_media_res "$out" "pass" "$cf_loc" "" "${cf_colo:-trace_only}"
+    else
+        write_media_res "$out" "bad" "" "" "http_${code:-000}"
+    fi
+}
+
+probe_web_wikipedia_block() {
+    local stack="$1" ip="$2" out="$3"
+    local resp=""
+    resp=$(curl_s "$stack" "https://en.wikipedia.org/w/api.php?action=query&list=blocks|globalblocks&bkip=${ip}&bgip=${ip}&bgprop=target|reason|range&format=json" \
+        -fsS --max-time 7 -A "$UA_PASTE" 2>/dev/null || true)
+    if [[ -z "$resp" ]] || ! jq -e '.query' >/dev/null 2>&1 <<<"$resp"; then
+        resp=$(curl_aux -fsS --max-time 7 -A "$UA_PASTE" \
+            "https://en.wikipedia.org/w/api.php?action=query&list=blocks|globalblocks&bkip=${ip}&bgip=${ip}&bgprop=target|reason|range&format=json" 2>/dev/null || true)
+    fi
+    if [[ -z "$resp" ]] || ! jq -e '.query' >/dev/null 2>&1 <<<"$resp"; then
+        write_media_res "$out" "bad" "" "" ""
+        return 0
+    fi
+    local blk_cnt=0 reason=""
+    IFS=$'\t' read -r blk_cnt reason < <(
+        jq -r '[
+            ((.query.blocks // [] | length) + (.query.globalblocks // [] | length)),
+            ((.query.globalblocks[0].reason // .query.blocks[0].reason // "") | gsub("[\r\n|\t]"; " "))
+        ] | @tsv' <<<"$resp" 2>/dev/null || echo "0"
+    )
+    if [[ "$blk_cnt" =~ ^[0-9]+$ ]] && ((blk_cnt > 0)); then
+        write_media_res "$out" "ro_edit" "" "" "${reason:0:64}"
+    else
+        write_media_res "$out" "pass" "" "" "unblocked"
     fi
 }
 
@@ -10386,15 +11524,24 @@ inspect_ip() {
     probe_ai_gemini "$stack" "$dir/a_gemini" &
     probe_ai_grok "$stack" "$dir/a_grok" &
     probe_ai_meta "$stack" "$dir/a_meta" &
+
+    probe_web_google_search "$stack" "$dir/w_google" &
+    probe_web_duckduckgo "$stack" "$dir/w_ddg" &
+    probe_web_cloudflare_edge "$stack" "$dir/w_cf" &
+    probe_web_wikipedia_block "$stack" "$ip" "$dir/w_wiki" &
     wait
 
-    # Determine primary Country Code for Smart Regional Unlock & PTR for SMTP/FCrDNS
-    local cc_primary=""
-    cc_primary=$(kv_get "$dir/ipforai" "cc")
-    [[ -z "$cc_primary" ]] && cc_primary=$(kv_get "$dir/ippure" "cc")
-    [[ -z "$cc_primary" ]] && cc_primary=$(kv_get "$dir/ipregistry" "cc")
-    [[ -z "$cc_primary" ]] && cc_primary=$(kv_get "$dir/ipinfo" "cc")
-    [[ -z "$cc_primary" ]] && cc_primary=$(kv_get "$dir/ipquery" "cc")
+    # Determine consensus Country Code for Smart Regional Unlock & PTR for SMTP/FCrDNS
+    local fb_cc="" cc_primary=""
+    fb_cc=$(kv_get "$dir/ipforai" "cc")
+    [[ -z "$fb_cc" ]] && fb_cc=$(kv_get "$dir/ippure" "cc")
+    cc_primary=$(resolve_consensus_geo_cc "$fb_cc" \
+        "$(kv_get "$dir/ipinfo" "cc")" \
+        "$(kv_get "$dir/ipregistry" "cc")" \
+        "$(kv_get "$dir/scamalytics" "cc")" \
+        "$(kv_get "$dir/ipwhois" "cc")" \
+        "$(kv_get "$dir/ipapicom" "cc")" \
+        "$(kv_get "$dir/ipquery" "cc")")
 
     local suite
     suite=$(resolve_region_suite "$cc_primary")
@@ -10480,15 +11627,6 @@ inspect_ip() {
         fi
     done
 
-    lat=$(kv_get "$dir/ipforai" "lat")
-    [[ -z "$lat" ]] && lat=$(kv_get "$dir/ippure" "lat")
-    lon=$(kv_get "$dir/ipforai" "lon")
-    [[ -z "$lon" ]] && lon=$(kv_get "$dir/ippure" "lon")
-    post=$(kv_get "$dir/ippure" "post")
-    [[ -z "$post" ]] && post=$(kv_get "$dir/ipforai" "post")
-    tz=$(kv_get "$dir/ipforai" "tz")
-    [[ -z "$tz" ]] && tz=$(kv_get "$dir/ippure" "tz")
-
     cc="$cc_primary"
     local rir_cc rdap_cc w_cc sub_reg_cc reg_disp=""
     rir_cc=$(kv_get "$dir/pfxhist" "rir_cc")
@@ -10503,24 +11641,42 @@ inspect_ip() {
     [[ -z "$reg_cc" ]] && reg_cc=$(kv_get "$dir/ipforai" "reg_cc")
     [[ -z "$reg_cc" ]] && reg_cc="$cc"
 
-    local region_disp city_disp
+    local region_disp="" city_disp="" geo_tuple=""
+    geo_tuple=$(
+        {
+            printf 'ipinfo|1.4|%s|%s|%s|%s|%s|%s|%s||\n' \
+                "$(kv_get "$dir/ipinfo" "cc")" "$(kv_get "$dir/ipinfo" "region")" "$(kv_get "$dir/ipinfo" "city")" \
+                "$(kv_get "$dir/ipinfo" "post")" "$(kv_get "$dir/ipinfo" "lat")" "$(kv_get "$dir/ipinfo" "lon")" "$(kv_get "$dir/ipinfo" "tz")"
+            printf 'ipregistry|1.3|%s|%s|%s|%s|%s|%s|%s||\n' \
+                "$(kv_get "$dir/ipregistry" "cc")" "$(kv_get "$dir/ipregistry" "region")" "$(kv_get "$dir/ipregistry" "city")" \
+                "$(kv_get "$dir/ipregistry" "post")" "$(kv_get "$dir/ipregistry" "lat")" "$(kv_get "$dir/ipregistry" "lon")" "$(kv_get "$dir/ipregistry" "tz")"
+            printf 'ippure|1.2|%s|%s|%s|%s|%s|%s|%s||\n' \
+                "$(kv_get "$dir/ippure" "cc")" "$(kv_get "$dir/ippure" "region")" "$(kv_get "$dir/ippure" "city")" \
+                "$(kv_get "$dir/ippure" "post")" "$(kv_get "$dir/ippure" "lat")" "$(kv_get "$dir/ippure" "lon")" "$(kv_get "$dir/ippure" "tz")"
+            printf 'ipapicom|1.1|%s|%s|%s|%s|%s|%s|%s||\n' \
+                "$(kv_get "$dir/ipapicom" "cc")" "$(kv_get "$dir/ipapicom" "region")" "$(kv_get "$dir/ipapicom" "city")" \
+                "$(kv_get "$dir/ipapicom" "post")" "$(kv_get "$dir/ipapicom" "lat")" "$(kv_get "$dir/ipapicom" "lon")" "$(kv_get "$dir/ipapicom" "tz")"
+            printf 'ipquery|1.0|%s|%s|%s|%s|%s|%s|%s||\n' \
+                "$(kv_get "$dir/ipquery" "cc")" "$(kv_get "$dir/ipquery" "region")" "$(kv_get "$dir/ipquery" "city")" \
+                "$(kv_get "$dir/ipquery" "post")" "$(kv_get "$dir/ipquery" "lat")" "$(kv_get "$dir/ipquery" "lon")" "$(kv_get "$dir/ipquery" "tz")"
+            printf 'ipwhois|1.0|%s|%s|%s|%s|%s|%s|%s||\n' \
+                "$(kv_get "$dir/ipwhois" "cc")" "$(kv_get "$dir/ipwhois" "region")" "$(kv_get "$dir/ipwhois" "city")" \
+                "$(kv_get "$dir/ipwhois" "post")" "$(kv_get "$dir/ipwhois" "lat")" "$(kv_get "$dir/ipwhois" "lon")" "$(kv_get "$dir/ipwhois" "tz")"
+            printf 'ipforai|1.0|%s|%s|%s|%s|%s|%s|%s|%s|%s\n' \
+                "$(kv_get "$dir/ipforai" "cc")" "$(kv_get "$dir/ipforai" "region_en")" "$(kv_get "$dir/ipforai" "city_en")" \
+                "$(kv_get "$dir/ipforai" "post")" "$(kv_get "$dir/ipforai" "lat")" "$(kv_get "$dir/ipforai" "lon")" "$(kv_get "$dir/ipforai" "tz")" \
+                "$(kv_get "$dir/ipforai" "region_zh")" "$(kv_get "$dir/ipforai" "city_zh")"
+        } | resolve_consensus_geo_tuple "$cc" "$ptr" "$(kv_get "$dir/pfxhist" "gf_tuple")" "$LANG_CODE"
+    )
+    IFS='|' read -r region_disp city_disp post lat lon tz <<<"$geo_tuple"
+
+    local ai_cc_chk
+    ai_cc_chk=$(kv_get "$dir/ipforai" "cc")
     if [[ "$LANG_CODE" == "cn" ]]; then
-        region_disp=$(kv_get "$dir/ipforai" "region_zh")
-        city_disp=$(kv_get "$dir/ipforai" "city_zh")
-        [[ -z "$region_disp" ]] && region_disp=$(kv_get "$dir/ipforai" "region_en")
-        [[ -z "$region_disp" ]] && region_disp=$(kv_get "$dir/ippure" "region")
-        if [[ -z "$(kv_get "$dir/ipforai" "region_zh")" && -z "$city_disp" ]]; then
-            city_disp=$(kv_get "$dir/ipforai" "city_en")
-            [[ -z "$city_disp" ]] && city_disp=$(kv_get "$dir/ippure" "city")
-        fi
-        country_name=$(kv_get "$dir/ipforai" "country_zh")
+        [[ "${ai_cc_chk^^}" == "${cc^^}" ]] && country_name=$(kv_get "$dir/ipforai" "country_zh")
         [[ -z "$country_name" && -n "$cc" ]] && country_name=$(iso2_to_display_name "$cc")
     else
-        region_disp=$(kv_get "$dir/ipforai" "region_en")
-        [[ -z "$region_disp" ]] && region_disp=$(kv_get "$dir/ippure" "region")
-        city_disp=$(kv_get "$dir/ipforai" "city_en")
-        [[ -z "$city_disp" ]] && city_disp=$(kv_get "$dir/ippure" "city")
-        country_name=$(kv_get "$dir/ipforai" "country_en")
+        [[ "${ai_cc_chk^^}" == "${cc^^}" ]] && country_name=$(kv_get "$dir/ipforai" "country_en")
         [[ -z "$country_name" && -n "$cc" ]] && country_name=$(iso2_to_display_name "$cc")
     fi
     [[ -n "$reg_cc" ]] && reg_name=$(iso2_to_display_name "$reg_cc")
@@ -11244,6 +12400,10 @@ inspect_ip() {
         render_media_matrix 1 "a_" \
             "chatgpt:ChatGPT" "claude:Claude" "gemini:Gemini" "grok:Grok" "meta:MetaAI"
 
+        printf "${Font_Cyan}${Font_B}%s${Font_Suffix}\n" "${L[s5_web]}"
+        render_media_matrix 0 "w_" \
+            "google:Google" "ddg:DuckGo" "cf:CF-WAF" "wiki:WikiEdit"
+
         if ((${#REG_KEYS[@]} > 0)); then
             printf "${Font_Cyan}${Font_B}%s%s]${Font_Suffix}\n" "${L[s5_reg_prefix]}" "$REG_SUITE_TITLE"
             local -a reg_pairs=()
@@ -11525,9 +12685,10 @@ inspect_ip() {
             printf "}"
         }
 
-        local g_json a_json r_json="{}"
+        local g_json a_json w_json r_json="{}"
         g_json=$(build_media_json "m_" "tiktok:TikTok" "disney:DisneyPlus" "netflix:Netflix" "youtube:YouTube" "amazon:AmazonPrimeVideo" "spotify:Spotify" "reddit:Reddit")
         a_json=$(build_media_json "a_" "chatgpt:ChatGPT" "claude:Claude" "gemini:Gemini" "grok:Grok" "meta:MetaAI")
+        w_json=$(build_media_json "w_" "google:GoogleSearch" "ddg:DuckDuckGo" "cf:CloudflareWAF" "wiki:WikipediaEdit")
         if ((${#REG_KEYS[@]} > 0)); then
             local -a r_pairs=() i
             for ((i = 0; i < ${#REG_KEYS[@]}; i++)); do
@@ -11576,6 +12737,7 @@ inspect_ip() {
             --arg mail_fcrdns "$([[ -f "$dir/mail_fcrdns" ]] && cut -d'|' -f1 <"$dir/mail_fcrdns" || echo "")" \
             --argjson global_media "$g_json" \
             --argjson ai_services "$a_json" \
+            --argjson web_access "$w_json" \
             --argjson regional_media "$r_json" \
             --argjson bl_total "$bl_t" \
             --argjson bl_clean "$bl_c" \
@@ -11607,6 +12769,7 @@ inspect_ip() {
                 unlock: {
                     global: $global_media,
                     ai: $ai_services,
+                    webAccess: $web_access,
                     regionalSuite: (if $reg_suite=="NONE" then null else $reg_suite end),
                     regional: (if $reg_suite=="NONE" then null else $regional_media end)
                 },
@@ -11643,6 +12806,7 @@ inspect_ip() {
         if [[ "$LANG_CODE" == "en" ]]; then
             case "$st" in
                 yes)     tag="✅ Yes" ;;
+                pass)    tag="✅ Clean" ;;
                 no)      tag="❌ Blocked" ;;
                 cn)      tag="❌ China" ;;
                 noprem)  tag="❌ NoPrem" ;;
@@ -11651,12 +12815,14 @@ inspect_ip() {
                 app)     tag="⚠️ AppOnly" ;;
                 idc)     tag="⚠️ IDC" ;;
                 captcha) tag="⚠️ CAPTCHA" ;;
+                ro_edit) tag="⚠️ EditBlocked" ;;
                 noipv6)  tag="➖ NoIPv6" ;;
                 *)       tag="❌ Failed" ;;
             esac
         else
             case "$st" in
                 yes)     tag="✅ 解锁" ;;
+                pass)    tag="✅ 直通" ;;
                 no)      tag="❌ 屏蔽" ;;
                 cn)      tag="❌ 送中" ;;
                 noprem)  tag="❌ 禁会员" ;;
@@ -11665,6 +12831,7 @@ inspect_ip() {
                 app)     tag="⚠️ 仅APP" ;;
                 idc)     tag="⚠️ 机房受限" ;;
                 captcha) tag="⚠️ 需验证" ;;
+                ro_edit) tag="⚠️ 禁编辑" ;;
                 noipv6)  tag="➖ 无IPv6" ;;
                 *)       tag="❌ 失败" ;;
             esac
@@ -11777,6 +12944,20 @@ inspect_ip() {
             printf "| **AI Services** | %s |\n" "$row_parts"
         fi
 
+        local -a w_items=("google:Google" "ddg:DuckDuckGo" "cf:CF-WAF" "wiki:WikiEdit")
+        row_parts=""
+        for it in "${w_items[@]}"; do
+            fk="${it%%:*}"; lbl="${it#*:}"; st="bad"; reg=""; mth=""
+            [[ -f "$dir/w_${fk}" ]] && IFS='|' read -r st reg mth _ <"$dir/w_${fk}"
+            [[ -n "$row_parts" ]] && row_parts+=" · "
+            row_parts+="**${lbl}**: $(_md_unlock_status "$st" "$reg" "$mth")"
+        done
+        if ((cn)); then
+            printf "| **搜索与站点风控** | %s |\n" "$row_parts"
+        else
+            printf "| **Search & Web Access** | %s |\n" "$row_parts"
+        fi
+
         if ((${#REG_KEYS[@]} > 0)); then
             row_parts=""
             local ri
@@ -11856,7 +13037,7 @@ run_module_ip() {
 #           NextTrace 9-Route Return Path Analysis & Global Throughput Benchmark
 # ==============================================================================
 
-NET_MOD_VERSION="v2026.12.24"
+NET_MOD_VERSION="v2026.12.25"
 
 # Format Mbps nicely (e.g. 845 Mbps, 9.42 Gbps, or -)
 fmt_mbps() {
@@ -11868,6 +13049,33 @@ fmt_mbps() {
         else if (v >= 1000) printf "%.2f Gbps", v / 1000.0
         else if (v >= 100) printf "%.0f Mbps", v
         else printf "%.1f Mbps", v
+    }'
+}
+
+# Normalize positive millisecond value preserving sub-millisecond 0.xx precision
+# (<1ms -> 2 decimals e.g. 0.24, >=1ms -> 1 decimal e.g. 6.5; invalid/<=0 -> empty)
+fmt_ms_val() {
+    local ms="${1:-}"
+    LC_ALL=C awk -v m="$ms" 'BEGIN {
+        if (m == "" || m == "-" || m !~ /^[0-9]+(\.[0-9]+)?([eE][-+]?[0-9]+)?$/ || m + 0 <= 0) exit
+        v = m + 0
+        if (v < 0.01) v = 0.01
+        if (v < 0.995) printf "%.2f", v
+        else printf "%.1f", v
+    }'
+}
+
+# Format millisecond latency token with "ms" suffix (never rounds 0.xx ms down to 0ms)
+# (<1ms -> 0.xxms, 1..9.9ms -> x.xms, >=10ms -> xxms; invalid/<=0 -> -)
+fmt_lat_ms() {
+    local ms="${1:-}"
+    LC_ALL=C awk -v m="$ms" 'BEGIN {
+        if (m == "" || m == "-" || m !~ /^[0-9]+(\.[0-9]+)?([eE][-+]?[0-9]+)?$/ || m + 0 <= 0) { printf "-"; exit }
+        v = m + 0
+        if (v < 0.01) v = 0.01
+        if (v < 0.995) printf "%.2fms", v
+        else if (v < 9.95) printf "%.1fms", v
+        else printf "%.0fms", v
     }'
 }
 
@@ -11896,15 +13104,21 @@ probe_tcp_latency_stack() {
     local url_target="http://${target_host}:${tcp_port}"
     [[ "$target_host" == *:* && "$target_host" != \[* ]] && url_target="http://[${target_host}]:${tcp_port}"
 
-    local ok=0 sum_ms="0" i t_conn rc
+    local ok=0 sum_ms="0" i t_out t_dns t_conn rc
     for ((i = 1; i <= count; i++)); do
-        rc=0
-        t_conn=$(LC_ALL=C curl_q ${USE_NIC:+--interface "$USE_NIC"} -"${stack}" --no-keepalive \
+        rc=0; t_dns="0"; t_conn="0"
+        t_out=$(LC_ALL=C curl_q ${USE_NIC:+--interface "$USE_NIC"} -"${stack}" --no-keepalive \
             -H "Connection: close" -o /dev/null -s \
-            --connect-timeout 1.0 --max-time 1.3 -w '%{time_connect}' "$url_target" 2>/dev/null) || rc=$?
-        if [[ "$rc" -ne 6 && "$rc" -ne 7 ]] && awk -v c="${t_conn:-0}" 'BEGIN { exit !(c + 0 > 0.00005) }'; then
+            --connect-timeout 1.0 --max-time 1.3 -w '%{time_namelookup} %{time_connect}' "$url_target" 2>/dev/null) || rc=$?
+        IFS=' ' read -r t_dns t_conn <<<"$t_out"
+        if [[ "$rc" -ne 6 && "$rc" -ne 7 ]] && \
+           LC_ALL=C awk -v d="${t_dns:-0}" -v c="${t_conn:-0}" 'BEGIN { exit !(c + 0 > 0.000001 && (c - d) >= -0.001) }'; then
             ((ok++))
-            sum_ms=$(awk -v s="$sum_ms" -v c="$t_conn" 'BEGIN { printf "%.3f", s + c * 1000.0 }')
+            sum_ms=$(LC_ALL=C awk -v s="$sum_ms" -v d="${t_dns:-0}" -v c="${t_conn:-0}" 'BEGIN {
+                rtt = (c - d) * 1000.0
+                if (rtt < 0.01) rtt = 0.01
+                printf "%.4f", s + rtt
+            }')
         elif ((i == 3 && ok == 0)); then
             # Fast abort if first 3 consecutive probes all fail/timeout on an unreachable stack/port
             break
@@ -11913,7 +13127,12 @@ probe_tcp_latency_stack() {
 
     if ((ok > 0)); then
         local avg_tcp loss_tcp
-        avg_tcp=$(awk -v s="$sum_ms" -v n="$ok" 'BEGIN { printf "%.1f", s / n }')
+        avg_tcp=$(LC_ALL=C awk -v s="$sum_ms" -v n="$ok" 'BEGIN {
+            v = s / n
+            if (v < 0.01) v = 0.01
+            if (v < 0.995) printf "%.2f", v
+            else printf "%.1f", v
+        }')
         loss_tcp=$(((count - ok) * 100 / count))
         printf '%s|%s\n' "$avg_tcp" "$loss_tcp"
         return 0
@@ -11948,7 +13167,17 @@ probe_host_latency() {
         [[ -n "$USE_NIC" ]] && p_args+=(-I "$USE_NIC")
         p_out=$(LC_ALL=C ping "${p_args[@]}" "$ip_target" 2>/dev/null || true)
         loss=$(awk -F',' '/packet loss/ {for(i=1;i<=NF;i++) if($i ~ /loss/){gsub(/[^0-9.]/,"",$i); print int($i+0.5); exit}}' <<<"$p_out")
-        avg=$(awk -F'/' '/^(rtt|round-trip)/ {printf "%.1f", $5; exit}' <<<"$p_out")
+        avg=$(LC_ALL=C awk '/^(rtt|round-trip).*=/ {
+            sub(/^.*=[ \t]*/, "", $0)
+            split($0, f, "/")
+            if (f[2] ~ /^[0-9]+(\.[0-9]+)?$/) {
+                v = f[2] + 0
+                if (v < 0.01) v = 0.01
+                if (v < 0.995) printf "%.2f", v
+                else printf "%.1f", v
+            }
+            exit
+        }' <<<"$p_out")
         if [[ -n "$avg" && "${loss:-100}" != "100" ]]; then
             printf '%s|%s\n' "$avg" "${loss:-0}"
             return 0
@@ -11968,11 +13197,12 @@ probe_tcp_port_ms() {
         --connect-timeout 1.4 --max-time 1.7 -w '%{time_namelookup} %{time_connect}' "http://${url_h}:${port}" 2>/dev/null) || http_rc=$?
     IFS=' ' read -r t_dns t_conn <<<"$t_out"
     if [[ "$http_rc" -ne 6 && "$http_rc" -ne 7 ]] && \
-       awk -v d="${t_dns:-0}" -v c="${t_conn:-0}" 'BEGIN { exit !(c + 0 > 0.00005 && (c - d) >= -0.001) }'; then
-        awk -v d="${t_dns:-0}" -v c="${t_conn:-0}" 'BEGIN {
+       LC_ALL=C awk -v d="${t_dns:-0}" -v c="${t_conn:-0}" 'BEGIN { exit !(c + 0 > 0.000001 && (c - d) >= -0.001) }'; then
+        LC_ALL=C awk -v d="${t_dns:-0}" -v c="${t_conn:-0}" 'BEGIN {
             rtt = (c - d) * 1000.0
-            if (rtt < 0.1) rtt = 0.1
-            printf "%.1f", rtt
+            if (rtt < 0.01) rtt = 0.01
+            if (rtt < 0.995) printf "%.2f", rtt
+            else printf "%.1f", rtt
         }'
         return 0
     fi
@@ -12049,7 +13279,13 @@ classify_cn_return_route() {
         sub(/^AS/, "", asn)
         lbl = $9 " " $10
         llbl = tolower(lbl)
-        if (ms ~ /^[0-9]+(\.[0-9]+)?$/ && ms + 0 > 0) last_ms = sprintf("%.0fms", ms + 0)
+        if (ms ~ /^[0-9]+(\.[0-9]+)?$/ && ms + 0 > 0) {
+            v_ms = ms + 0
+            if (v_ms < 0.01) v_ms = 0.01
+            if (v_ms < 0.995) last_ms = sprintf("%.2fms", v_ms)
+            else if (v_ms < 9.95) last_ms = sprintf("%.1fms", v_ms)
+            else last_ms = sprintf("%.0fms", v_ms)
+        }
 
         if (ip ~ /^59\.43\./) { has_5943 = 1; if (hop < first_5943) first_5943 = hop }
         else if (ip ~ /^202\.97\./) { has_20297 = 1; if (hop < first_20297) first_20297 = hop }
@@ -12236,7 +13472,7 @@ run_iperf3_single_endpoint() {
     local span=$((port_hi - port_lo + 1))
     ((span < 1)) && span=1
 
-    local up_mbps="" down_mbps="" up_retr=0 bytes_up=0 bytes_dn=0
+    local up_mbps="" down_mbps="" up_retr=0 bytes_up=0 bytes_dn=0 send_min_rtt_us=0
     local attempt port j_out ok_send=0 ok_recv=0 base_off=$((RANDOM % span))
     local max_tries=5
     ((span < max_tries)) && max_tries="$span"
@@ -12253,11 +13489,12 @@ run_iperf3_single_endpoint() {
         [[ -n "$bind_ip" ]] && ip_args+=(-B "$bind_ip")
         j_out=$(timeout $((dur + 8)) "$iperf_bin" "${ip_args[@]}" 2>/dev/null || true)
         if [[ -n "$j_out" && "$j_out" != *"\"error\""* && "$j_out" == *"\"end\""* ]]; then
-            IFS=$'\t' read -r up_mbps up_retr bytes_up < <(
+            IFS=$'\t' read -r up_mbps up_retr bytes_up send_min_rtt_us < <(
                 jq -r '[
                     ((.end.sum_received.bits_per_second // .end.sum_sent.bits_per_second // 0) / 1000000.0),
                     (.end.sum_sent.retransmits // 0),
-                    (.end.sum_sent.bytes // 0)
+                    (.end.sum_sent.bytes // 0),
+                    (([.end.streams[]?.sender.min_rtt // empty | numbers | select(. > 0 and . < 5000000)] | min) // 0)
                 ] | @tsv' <<<"$j_out" 2>/dev/null
             )
             if awk -v v="${up_mbps:-0}" 'BEGIN { exit !(v + 0 > 0.1) }'; then
@@ -12291,9 +13528,23 @@ run_iperf3_single_endpoint() {
     done
 
     [[ $ok_send -eq 0 && $ok_recv -eq 0 ]] && return 1
+    if [[ $ok_send -eq 1 ]] && [[ "${send_min_rtt_us:-0}" =~ ^[0-9]+(\.[0-9]+)?$ ]] && \
+       LC_ALL=C awk -v u="${send_min_rtt_us:-0}" 'BEGIN { exit !(u + 0 > 0) }'; then
+        ping_ms=$(LC_ALL=C awk -v p="${ping_ms:-}" -v u="$send_min_rtt_us" 'BEGIN {
+            km = (u + 0) / 1000.0
+            if (p != "" && p != "-" && p + 0 > 0 && p + 0 < km) v = p + 0
+            else v = km
+            if (v < 0.01) v = 0.01
+            if (v < 0.995) printf "%.2f", v
+            else printf "%.1f", v
+        }')
+    else
+        ping_ms=$(fmt_ms_val "${ping_ms:-}")
+    fi
+    [[ -z "$ping_ms" ]] && ping_ms="-"
     local tot_b
     tot_b=$(awk -v a="${bytes_up:-0}" -v b="${bytes_dn:-0}" 'BEGIN { printf "%.0f", a + b }')
-    printf '%s|%s|%s|%s|%s\n' "${up_mbps:-0}" "${down_mbps:-0}" "${ping_ms:--}" "${up_retr:-0}" "$tot_b"
+    printf '%s|%s|%s|%s|%s\n' "${up_mbps:-0}" "${down_mbps:-0}" "$ping_ms" "${up_retr:-0}" "$tot_b"
     return 0
 }
 
@@ -12646,6 +13897,12 @@ def probe_dns(fam, targets, bind_ip):
                 except Exception: pass
     return False, 0.0
 
+def fmt_ms(ok, val):
+    if not ok or val <= 0:
+        return "0.0"
+    v = max(val, 0.01)
+    return f"{v:.2f}" if v < 0.995 else f"{v:.1f}"
+
 out = {}
 nat_code = "na"
 stun4_ok, stun4_ms = 0, 0.0
@@ -12721,11 +13978,11 @@ if do_v4:
     q4_ok, q4_ms = probe_quic(socket.AF_INET, ["1.1.1.1", "8.8.8.8"], bind4)
     d4_ok, d4_ms = probe_dns(socket.AF_INET, ["1.1.1.1", "8.8.8.8"], bind4)
     out["quic_v4_ok"] = 1 if q4_ok else 0
-    out["quic_v4_ms"] = f"{q4_ms:.1f}"
+    out["quic_v4_ms"] = fmt_ms(q4_ok, q4_ms)
     out["dns_v4_ok"] = 1 if d4_ok else 0
-    out["dns_v4_ms"] = f"{d4_ms:.1f}"
+    out["dns_v4_ms"] = fmt_ms(d4_ok, d4_ms)
     out["stun_v4_ok"] = stun4_ok
-    out["stun_v4_ms"] = f"{stun4_ms:.1f}"
+    out["stun_v4_ms"] = fmt_ms(bool(stun4_ok), stun4_ms)
 
 if do_v6:
     stun6_ok, stun6_ms = 0, 0.0
@@ -12755,11 +14012,11 @@ if do_v6:
     q6_ok, q6_ms = probe_quic(socket.AF_INET6, ["2606:4700:4700::1111", "2001:4860:4860::8888"], bind6)
     d6_ok, d6_ms = probe_dns(socket.AF_INET6, ["2606:4700:4700::1111", "2001:4860:4860::8888"], bind6)
     out["quic_v6_ok"] = 1 if q6_ok else 0
-    out["quic_v6_ms"] = f"{q6_ms:.1f}"
+    out["quic_v6_ms"] = fmt_ms(q6_ok, q6_ms)
     out["dns_v6_ok"] = 1 if d6_ok else 0
-    out["dns_v6_ms"] = f"{d6_ms:.1f}"
+    out["dns_v6_ms"] = fmt_ms(d6_ok, d6_ms)
     out["stun_v6_ok"] = stun6_ok
-    out["stun_v6_ms"] = f"{stun6_ms:.1f}"
+    out["stun_v6_ms"] = fmt_ms(bool(stun6_ok), stun6_ms)
 
 out["nat_code"] = nat_code
 for k, v in out.items():
@@ -13074,12 +14331,19 @@ run_module_network() {
             local fam="$1" key="$2" cn_n="$3" en_n="$4" shuf_eps="$5" out_f="$6"
             local -a eps_arr=()
             IFS=';' read -r -a eps_arr <<<"$shuf_eps"
-            local ep eh elo ehi rtt="" ok_ep="" rest_eps=""
+            local ep eh elo ehi emid rtt="" ok_ep="" rest_eps=""
             for ep in "${eps_arr[@]}"; do
                 [[ -z "$ep" ]] && continue
                 if [[ -z "$ok_ep" ]]; then
                     IFS=':' read -r eh elo ehi _ <<<"$ep"
-                    rtt=$(probe_tcp_port_ms "$eh" "$elo" "$fam" || probe_tcp_port_ms "$eh" "${ehi:-$elo}" "$fam" || true)
+                    rtt=$(probe_tcp_port_ms "$eh" "$elo" "$fam" || true)
+                    if [[ -z "$rtt" && -n "$ehi" && "$ehi" != "$elo" ]]; then
+                        if [[ "$elo" =~ ^[0-9]+$ && "$ehi" =~ ^[0-9]+$ ]] && ((ehi > elo + 1)); then
+                            emid=$(((elo + ehi) / 2))
+                            rtt=$(probe_tcp_port_ms "$eh" "$emid" "$fam" || true)
+                        fi
+                        [[ -z "$rtt" ]] && rtt=$(probe_tcp_port_ms "$eh" "$ehi" "$fam" || true)
+                    fi
                     if [[ -n "$rtt" ]]; then
                         ok_ep="$ep"
                     else
@@ -13091,7 +14355,7 @@ run_module_network() {
             done
             if [[ -n "$rtt" && -n "$ok_ep" ]]; then
                 local ordered="${ok_ep}${rest_eps:+;$rest_eps}"
-                printf '%08.1f|%s|%s|%s|%s\n' "$rtt" "$key" "$cn_n" "$en_n" "$ordered" >"$out_f"
+                LC_ALL=C printf '%09.2f|%s|%s|%s|%s\n' "$rtt" "$key" "$cn_n" "$en_n" "$ordered" >"$out_f"
             fi
         }
 
@@ -13114,7 +14378,7 @@ run_module_network() {
             local r_raw_rtt r_rtt r_key r_cn r_en r_eps pk_res pk_rate=""
             while IFS='|' read -r r_raw_rtt r_key r_cn r_en r_eps; do
                 [[ -z "$r_eps" ]] && continue
-                r_rtt=$(awk -v r="${r_raw_rtt:-0}" 'BEGIN { if (r + 0 > 0) printf "%.1f", r + 0 }')
+                r_rtt=$(fmt_ms_val "${r_raw_rtt:-}")
                 pk_res=$(run_iperf3_endpoints_chain "$iperf_bin" "$r_eps" 8 4 4 "$r_rtt" || true)
                 if [[ -n "$pk_res" ]]; then
                     IFS='|' read -r peak4_up peak4_dn peak4_ms peak4_retr _ pk_rate <<<"$pk_res"
@@ -13136,6 +14400,8 @@ run_module_network() {
                         ((.latency // 0) / 1000000.0)
                     ] | @tsv' <<<"$pk_j" 2>/dev/null
                 )
+                peak4_ms=$(fmt_ms_val "$peak4_ms")
+                [[ -z "$peak4_ms" ]] && peak4_ms="-"
                 peak4_retr="-"
             fi
         fi
@@ -13145,7 +14411,7 @@ run_module_network() {
             local r_raw_rtt r_rtt r_key r_cn r_en r_eps pk_res pk_rate=""
             while IFS='|' read -r r_raw_rtt r_key r_cn r_en r_eps; do
                 [[ -z "$r_eps" ]] && continue
-                r_rtt=$(awk -v r="${r_raw_rtt:-0}" 'BEGIN { if (r + 0 > 0) printf "%.1f", r + 0 }')
+                r_rtt=$(fmt_ms_val "${r_raw_rtt:-}")
                 pk_res=$(run_iperf3_endpoints_chain "$iperf_bin" "$r_eps" 8 4 6 "$r_rtt" || true)
                 if [[ -n "$pk_res" ]]; then
                     IFS='|' read -r peak6_up peak6_dn peak6_ms peak6_retr _ pk_rate <<<"$pk_res"
@@ -13212,7 +14478,7 @@ run_module_network() {
                 line_m=$(awk -F'|' -v k="$tk" '$2 == k {print; exit}' "$ranked_st")
                 [[ -z "$line_m" ]] && continue
                 IFS='|' read -r r_raw_rtt _ r_cn r_en r_eps <<<"$line_m"
-                r_rtt=$(awk -v r="${r_raw_rtt:-0}" 'BEGIN { if (r + 0 > 0) printf "%.1f", r + 0 }')
+                r_rtt=$(fmt_ms_val "${r_raw_rtt:-}")
                 st_res=$(run_iperf3_endpoints_chain "$iperf_bin" "$r_eps" 1 3 "$sp_fam" "$r_rtt" || true)
                 if [[ -n "$st_res" ]]; then
                     local s_up s_dn s_ms s_rt _ s_rate="" s_loc=""
@@ -13280,19 +14546,34 @@ run_module_network() {
 
     # ---------------- Render 72-Col ANSI Network Card ----------------
     _fmt_lat_token() {
-        local ms="$1" loss="$2"
+        local ms="$1" loss="$2" lbl_w="${3:-12}"
         if [[ -z "$ms" || "$loss" == "100" ]]; then
             printf "${Font_Red}Timeout${Font_Suffix}"
             return
         fi
         local col="$Font_Green"
-        awk -v m="$ms" 'BEGIN { exit !(m + 0 >= 80 && m + 0 < 180) }' && col="$Font_Yellow"
-        awk -v m="$ms" 'BEGIN { exit !(m + 0 >= 180) }' && col="$Font_Cyan"
+        LC_ALL=C awk -v m="$ms" 'BEGIN { exit !(m + 0 >= 80 && m + 0 < 180) }' && col="$Font_Yellow"
+        LC_ALL=C awk -v m="$ms" 'BEGIN { exit !(m + 0 >= 180) }' && col="$Font_Cyan"
         ((loss > 0)) 2>/dev/null && col="$Font_Red"
+        local ms_txt
+        ms_txt=$(fmt_lat_ms "$ms")
         if ((loss > 0)) 2>/dev/null; then
-            printf "${col}%.0fms(%d%%)${Font_Suffix}" "$ms" "$loss"
+            local tok_plain="${ms_txt}(${loss}%)"
+            if ((lbl_w + 1 + ${#tok_plain} > 23)); then
+                ms_txt=$(LC_ALL=C awk -v m="$ms" -v lw="$lbl_w" -v ls="$loss" 'BEGIN {
+                    v = m + 0
+                    if (v < 0.995) {
+                        if (lw >= 14 && ls + 0 >= 10) printf "<1ms"
+                        else if (v < 0.05) printf "<0.1ms"
+                        else printf "%.1fms", v
+                    } else {
+                        printf "%.0fms", v
+                    }
+                }')
+            fi
+            printf "${col}%s(%d%%)${Font_Suffix}" "$ms_txt" "$loss"
         else
-            printf "${col}%.0fms${Font_Suffix}" "$ms"
+            printf "${col}%s${Font_Suffix}" "$ms_txt"
         fi
     }
 
@@ -13391,10 +14672,11 @@ run_module_network() {
             IFS='|' read -r h_key h_cn h_en _ _ <<<"$h_entry"
             local gms="" gloss="100"
             [[ -f "$dir/glat_${h_key}" ]] && IFS='|' read -r gms gloss <"$dir/glat_${h_key}"
-            local glbl="$h_cn"
+            local glbl="$h_cn" glbl_w
             ((cn == 0)) && glbl="$h_en"
+            glbl_w=$(display_width "$glbl")
             local cell_txt
-            cell_txt="${Font_Cyan}${glbl}${Font_Suffix} $(_fmt_lat_token "$gms" "${gloss:-0}")"
+            cell_txt="${Font_Cyan}${glbl}${Font_Suffix} $(_fmt_lat_token "$gms" "${gloss:-0}" "$glbl_w")"
             ((g_idx++))
             if ((g_idx % 3 != 0)); then
                 g_row+="$(pad_cols_right "$cell_txt" 24)"
@@ -13496,10 +14778,9 @@ run_module_network() {
             }
             _print_peak_row() {
                 local plbl="$1" pmode="$2" pup="$3" pdn="$4" pms="$5" pretr="$6"
-                local pk_loc pms_s="${pms}ms"
+                local pk_loc pms_s
                 pk_loc=$(wrap_text_cols 22 "$plbl" | head -n 1)
-                [[ "$pms" == "-" || -z "$pms" ]] && pms_s="-"
-                [[ "$pms" =~ ^[0-9]+(\.[0-9]+)?$ ]] && pms_s="$(awk -v m="$pms" 'BEGIN{printf "%.0fms", m}')"
+                pms_s=$(fmt_lat_ms "$pms")
                 printf "${Font_Yellow}${Font_B}%s%s${Font_Green}%s%s${Font_Suffix}${Font_Green}%s%s${Font_Suffix}\n" \
                     "$(pad_cols_right "$pk_loc" 23)" \
                     "$(pad_cols_right "$pmode" 8)" \
@@ -13516,14 +14797,12 @@ run_module_network() {
 
             # 2) Remaining Global Core Hubs Strict Single-Thread (1T) Rows
             if [[ -s "$dir/st_global.list" ]]; then
-                local sn sup sdn sms sret s_lbl s_mode r_col
+                local sn sup sdn sms sret s_lbl s_mode r_col ms_d
                 ((cn)) && s_mode="单线程" || s_mode="Single"
                 while IFS='|' read -r sn sup sdn sms sret; do
                     [[ -z "$sn" ]] && continue
                     s_lbl=$(wrap_text_cols 22 "$sn" | head -n 1)
-                    local ms_d="${sms}ms"
-                    [[ "$sms" == "-" ]] && ms_d="-"
-                    [[ "$sms" =~ ^[0-9]+(\.[0-9]+)?$ ]] && ms_d="$(awk -v m="$sms" 'BEGIN{printf "%.0fms", m}')"
+                    ms_d=$(fmt_lat_ms "$sms")
                     r_col="$Font_Green"
                     [[ "$sret" =~ ^[0-9]+$ ]] && ((sret >= 100)) && r_col="$Font_Yellow"
                     printf "${Font_Cyan}%s${Font_Green}%s%s%s%s${r_col}%s${Font_Suffix}\n" \
@@ -13538,7 +14817,7 @@ run_module_network() {
         fi
 
         # Section 5: UDP NAT Type, Core UDP Protocols & 200Mbps UDP Stream Quality
-        local nat_code q4_ok q6_ok d4_ok d6_ok s4_ok s6_ok q4_ms s4_ms
+        local nat_code q4_ok q6_ok d4_ok d6_ok s4_ok s6_ok q4_ms s4_ms q6_ms s6_ms stun_ms_disp="" quic_ms_disp=""
         nat_code=$(kv_get "$dir/udp_proto.kv" "nat_code")
         q4_ok=$(kv_get "$dir/udp_proto.kv" "quic_v4_ok")
         q6_ok=$(kv_get "$dir/udp_proto.kv" "quic_v6_ok")
@@ -13548,6 +14827,12 @@ run_module_network() {
         s6_ok=$(kv_get "$dir/udp_proto.kv" "stun_v6_ok")
         q4_ms=$(kv_get "$dir/udp_proto.kv" "quic_v4_ms")
         s4_ms=$(kv_get "$dir/udp_proto.kv" "stun_v4_ms")
+        q6_ms=$(kv_get "$dir/udp_proto.kv" "quic_v6_ms")
+        s6_ms=$(kv_get "$dir/udp_proto.kv" "stun_v6_ms")
+        [[ "$s4_ok" == "1" ]] && stun_ms_disp="$s4_ms"
+        [[ -z "$stun_ms_disp" && "$s6_ok" == "1" ]] && stun_ms_disp="$s6_ms"
+        [[ "$q4_ok" == "1" ]] && quic_ms_disp="$q4_ms"
+        [[ -z "$quic_ms_disp" && "$q6_ok" == "1" ]] && quic_ms_disp="$q6_ms"
 
         if [[ -n "$nat_code" && "$nat_code" != "proxy_skip" ]]; then
             if ((cn)); then
@@ -13589,11 +14874,11 @@ run_module_network() {
                     ((cn)) && nat_lbl="UDP 阻断" || nat_lbl="UDP Blocked" ;;
             esac
             printf "${nat_bg}${Font_White}${Font_B} %s ${Font_Suffix}" "$nat_lbl"
-            if [[ -n "$s4_ms" && "$s4_ms" != "0.0" ]]; then
-                printf " ${Font_Green}STUN %.0fms${Font_Suffix}" "$s4_ms"
+            if [[ -n "$stun_ms_disp" && "$stun_ms_disp" != "0.0" ]]; then
+                printf " ${Font_Green}STUN %s${Font_Suffix}" "$(fmt_lat_ms "$stun_ms_disp")"
             fi
-            if [[ -n "$q4_ms" && "$q4_ms" != "0.0" ]]; then
-                printf " ${Font_Green}· QUIC %.0fms${Font_Suffix}" "$q4_ms"
+            if [[ -n "$quic_ms_disp" && "$quic_ms_disp" != "0.0" ]]; then
+                printf " ${Font_Green}· QUIC %s${Font_Suffix}" "$(fmt_lat_ms "$quic_ms_disp")"
             fi
             printf "\n"
 
@@ -13853,16 +15138,16 @@ run_module_network() {
         fi
         if [[ -s "$dir/st_global.list" || -n "$peak4_up" || -n "$peak6_up" ]]; then
             printf "| Location | Mode | ↑ Send | ↓ Recv | Latency | Retr |\n| :--- | :---: | :---: | :---: | :---: | :---: |\n"
-            [[ -n "$peak4_up" ]] && printf "| **%s** | \`IPv4 8T\` | **%s** | **%s** | \`%s ms\` | \`%s\` |\n" \
-                "$peak4_lbl" "$(fmt_mbps "$peak4_up")" "$(fmt_mbps "$peak4_dn")" "$peak4_ms" "$peak4_retr"
-            [[ -n "$peak6_up" ]] && printf "| **%s** | \`IPv6 8T\` | **%s** | **%s** | \`%s ms\` | \`%s\` |\n" \
-                "$peak6_lbl" "$(fmt_mbps "$peak6_up")" "$(fmt_mbps "$peak6_dn")" "$peak6_ms" "$peak6_retr"
+            [[ -n "$peak4_up" ]] && printf "| **%s** | \`IPv4 8T\` | **%s** | **%s** | \`%s\` | \`%s\` |\n" \
+                "$peak4_lbl" "$(fmt_mbps "$peak4_up")" "$(fmt_mbps "$peak4_dn")" "$(fmt_lat_ms "$peak4_ms")" "$peak4_retr"
+            [[ -n "$peak6_up" ]] && printf "| **%s** | \`IPv6 8T\` | **%s** | **%s** | \`%s\` | \`%s\` |\n" \
+                "$peak6_lbl" "$(fmt_mbps "$peak6_up")" "$(fmt_mbps "$peak6_dn")" "$(fmt_lat_ms "$peak6_ms")" "$peak6_retr"
             if [[ -s "$dir/st_global.list" ]]; then
                 local sn sup sdn sms srt
                 while IFS='|' read -r sn sup sdn sms srt; do
                     [[ -z "$sn" ]] && continue
-                    printf "| %s | \`1T\` | **%s** | **%s** | \`%s ms\` | \`%s\` |\n" \
-                        "$sn" "$(fmt_mbps "$sup")" "$(fmt_mbps "$sdn")" "$sms" "$srt"
+                    printf "| %s | \`1T\` | **%s** | **%s** | \`%s\` | \`%s\` |\n" \
+                        "$sn" "$(fmt_mbps "$sup")" "$(fmt_mbps "$sdn")" "$(fmt_lat_ms "$sms")" "$srt"
                 done <"$dir/st_global.list"
             fi
             printf "\n"

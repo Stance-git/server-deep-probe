@@ -75,6 +75,7 @@ media_badge() {
     if [[ "$LANG_CODE" == "en" ]]; then
         case "$st" in
             yes)     printf "${Back_Green}${Font_White}  Yes   ${Font_Suffix} " ;;
+            pass)    printf "${Back_Green}${Font_White} Clean  ${Font_Suffix} " ;;
             no)      printf "${Back_Red}${Font_White} Block  ${Font_Suffix} " ;;
             bad)     printf "${Back_Red}${Font_White} Failed ${Font_Suffix} " ;;
             cn)      printf "${Back_Red}${Font_White} China  ${Font_Suffix} " ;;
@@ -85,6 +86,7 @@ media_badge() {
             idc)     printf "${Back_Yellow}${Font_White}  IDC   ${Font_Suffix} " ;;
             limited) printf "${Back_Yellow}${Font_White}Limited ${Font_Suffix} " ;;
             captcha) printf "${Back_Yellow}${Font_White}CAPTCHA ${Font_Suffix} " ;;
+            ro_edit) printf "${Back_Yellow}${Font_White}EditBlk ${Font_Suffix} " ;;
             pending) printf "${Back_Yellow}${Font_White}Pending ${Font_Suffix} " ;;
             noipv6)  printf "${Back_Yellow}${Font_White}No IPv6 ${Font_Suffix} " ;;
             native)  printf "${Back_Green}${Font_White} Native ${Font_Suffix} " ;;
@@ -94,6 +96,7 @@ media_badge() {
     else
         case "$st" in
             yes)     printf "${Back_Green}${Font_White}  解锁  ${Font_Suffix} " ;;
+            pass)    printf "${Back_Green}${Font_White}  直通  ${Font_Suffix} " ;;
             no)      printf "${Back_Red}${Font_White}  屏蔽  ${Font_Suffix} " ;;
             bad)     printf "${Back_Red}${Font_White}  失败  ${Font_Suffix} " ;;
             cn)      printf "${Back_Red}${Font_White}  中国  ${Font_Suffix} " ;;
@@ -104,6 +107,7 @@ media_badge() {
             idc)     printf "${Back_Yellow}${Font_White}  机房  ${Font_Suffix} " ;;
             limited) printf "${Back_Yellow}${Font_White} 受约束 ${Font_Suffix} " ;;
             captcha) printf "${Back_Yellow}${Font_White} 需验证 ${Font_Suffix} " ;;
+            ro_edit) printf "${Back_Yellow}${Font_White} 禁编辑 ${Font_Suffix} " ;;
             pending) printf "${Back_Yellow}${Font_White} 待支持 ${Font_Suffix} " ;;
             noipv6)  printf "${Back_Yellow}${Font_White} 无IPv6 ${Font_Suffix} " ;;
             native)  printf "${Back_Green}${Font_White}  原生  ${Font_Suffix} " ;;

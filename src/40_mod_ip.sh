@@ -4,7 +4,7 @@
 #           (Synchronized from ip-quality/ip.sh)
 # ==============================================================================
 
-IP_MOD_VERSION="v2026.12.24.1"
+IP_MOD_VERSION="v2026.12.25"
 
 # ----------------------------- DNS Unlock Method Check ------------------------
 check_dns_unlock_method() {
@@ -317,6 +317,523 @@ resolve_consensus_geo_cc() {
     else
         printf '%s' "${fallback_cc^^}"
     fi
+}
+
+# Match target IPv4/IPv6 against an RFC 8805 Geofeed CSV stream (longest-prefix match)
+# Output: cc|region|city|postal
+resolve_rfc8805_geofeed_entry() {
+    local target_ip="$1"
+    LC_ALL=C awk -v TIP="$target_ip" '
+    function trim(s) { gsub(/^[ \t\r"]+|[" \t\r]+$/, "", s); return s }
+    function hex2val(h,   i, c, v, p) {
+        v = 0; h = tolower(h)
+        for (i = 1; i <= length(h); i++) {
+            c = substr(h, i, 1)
+            p = index("0123456789abcdef", c)
+            if (p == 0) return -1
+            v = v * 16 + (p - 1)
+        }
+        return v
+    }
+    function v4_to_u32(s,   n, a, i, v) {
+        n = split(s, a, ".")
+        if (n != 4) return -1
+        v = 0
+        for (i = 1; i <= 4; i++) {
+            if (a[i] !~ /^[0-9]+$/) return -1
+            if (a[i] + 0 < 0 || a[i] + 0 > 255) return -1
+            v = v * 256 + (a[i] + 0)
+        }
+        return v
+    }
+    function v6_to_bin(s, out,   pos, ls, rs, nl, nr, la, ra, i, z, idx, g, b, k, v) {
+        sub(/%.*/, "", s)
+        pos = index(s, "::"); idx = 0
+        if (pos > 0) {
+            ls = substr(s, 1, pos - 1); rs = substr(s, pos + 2)
+            nl = (ls == "" ? 0 : split(ls, la, ":"))
+            nr = (rs == "" ? 0 : split(rs, ra, ":"))
+            z = 8 - nl - nr
+            if (z < 1) return 0
+            for (i = 1; i <= nl; i++) g[++idx] = la[i]
+            for (i = 1; i <= z; i++)  g[++idx] = "0"
+            for (i = 1; i <= nr; i++) g[++idx] = ra[i]
+        } else {
+            idx = split(s, g, ":")
+        }
+        if (idx != 8) return 0
+        b = ""
+        for (i = 1; i <= 8; i++) {
+            v = hex2val(g[i])
+            if (v < 0 || v > 65535) return 0
+            for (k = 32768; k >= 1; k = int(k / 2)) {
+                if (v >= k) { b = b "1"; v -= k } else { b = b "0" }
+            }
+        }
+        out[1] = b
+        return 1
+    }
+    BEGIN {
+        is_v6 = (index(TIP, ":") > 0 ? 1 : 0)
+        ok_t = (is_v6 ? v6_to_bin(TIP, tb) : ((tu32 = v4_to_u32(TIP)) >= 0))
+        if (is_v6 && ok_t) tbin = tb[1]
+        best_plen = -1; best_out = ""
+    }
+    ok_t {
+        line = $0
+        sub(/#.*/, "", line)
+        gsub(/\r$/, "", line)
+        if (line ~ /^[ \t]*$/) next
+        nf = split(line, f, ",")
+        if (nf < 2) next
+        pfx = trim(f[1])
+        slash = index(pfx, "/")
+        if (slash <= 0) next
+        net = substr(pfx, 1, slash - 1)
+        plen = substr(pfx, slash + 1) + 0
+        matched = 0
+        if (is_v6) {
+            if (index(net, ":") > 0 && plen >= 0 && plen <= 128 && plen >= best_plen) {
+                if (v6_to_bin(net, nb) && substr(tbin, 1, plen) == substr(nb[1], 1, plen)) matched = 1
+            }
+        } else {
+            if (index(net, ":") == 0 && plen >= 0 && plen <= 32 && plen >= best_plen) {
+                nu32 = v4_to_u32(net)
+                if (nu32 >= 0) {
+                    if (plen == 0) matched = 1
+                    else {
+                        div = 2 ^ (32 - plen)
+                        if (int(tu32 / div) == int(nu32 / div)) matched = 1
+                    }
+                }
+            }
+        }
+        if (matched) {
+            cc = toupper(trim(f[2]))
+            reg = (nf >= 3 ? trim(f[3]) : "")
+            sub(/^[A-Za-z][A-Za-z]-/, "", reg)
+            cty = (nf >= 4 ? trim(f[4]) : "")
+            pst = (nf >= 5 ? trim(f[5]) : "")
+            if (cc != "" || cty != "") {
+                best_plen = plen
+                best_out = cc "|" reg "|" cty "|" pst
+            }
+        }
+    }
+    END { if (best_out != "") print best_out }'
+}
+
+# Translate common US states / global hosting regions & datacenter cities to Chinese when winning GeoIP source is English
+translate_geo_region_zh() {
+    local r="$1"
+    case "${r,,}" in
+        "alabama"|"al") echo "亚拉巴马州" ;;
+        "alaska"|"ak") echo "阿拉斯加州" ;;
+        "arizona"|"az") echo "亚利桑那州" ;;
+        "arkansas"|"ar") echo "阿肯色州" ;;
+        "california"|"ca") echo "加利福尼亚州" ;;
+        "colorado"|"co") echo "科罗拉多州" ;;
+        "connecticut"|"ct") echo "康涅狄格州" ;;
+        "delaware"|"de") echo "特拉华州" ;;
+        "district of columbia"|"washington, d.c."|"dc") echo "华盛顿哥伦比亚特区" ;;
+        "florida"|"fl") echo "佛罗里达州" ;;
+        "georgia"|"ga") echo "佐治亚州" ;;
+        "hawaii"|"hi") echo "夏威夷州" ;;
+        "idaho"|"id") echo "爱达荷州" ;;
+        "illinois"|"il") echo "伊利诺伊州" ;;
+        "indiana"|"in") echo "印第安纳州" ;;
+        "iowa"|"ia") echo "艾奥瓦州" ;;
+        "kansas"|"ks") echo "堪萨斯州" ;;
+        "kentucky"|"ky") echo "肯塔基州" ;;
+        "louisiana"|"la") echo "路易斯安那州" ;;
+        "maine"|"me") echo "缅因州" ;;
+        "maryland"|"md") echo "马里兰州" ;;
+        "massachusetts"|"ma") echo "马萨诸塞州" ;;
+        "michigan"|"mi") echo "密歇根州" ;;
+        "minnesota"|"mn") echo "明尼苏达州" ;;
+        "mississippi"|"ms") echo "密西西比州" ;;
+        "missouri"|"mo") echo "密苏里州" ;;
+        "montana"|"mt") echo "蒙大拿州" ;;
+        "nebraska"|"ne") echo "内布拉斯加州" ;;
+        "nevada"|"nv") echo "内华达州" ;;
+        "new hampshire"|"nh") echo "新罕布什尔州" ;;
+        "new jersey"|"nj") echo "新泽西州" ;;
+        "new mexico"|"nm") echo "新墨西哥州" ;;
+        "new york"|"ny") echo "纽约州" ;;
+        "north carolina"|"nc") echo "北卡罗来纳州" ;;
+        "north dakota"|"nd") echo "北达科他州" ;;
+        "ohio"|"oh") echo "俄亥俄州" ;;
+        "oklahoma"|"ok") echo "俄克拉荷马州" ;;
+        "oregon"|"or") echo "俄勒冈州" ;;
+        "pennsylvania"|"pa") echo "宾夕法尼亚州" ;;
+        "rhode island"|"ri") echo "罗得岛州" ;;
+        "south carolina"|"sc") echo "南卡罗来纳州" ;;
+        "south dakota"|"sd") echo "南达科他州" ;;
+        "tennessee"|"tn") echo "田纳西州" ;;
+        "texas"|"tx") echo "得克萨斯州" ;;
+        "utah"|"ut") echo "犹他州" ;;
+        "vermont"|"vt") echo "佛蒙特州" ;;
+        "virginia"|"va") echo "弗吉尼亚州" ;;
+        "washington"|"wa") echo "华盛顿州" ;;
+        "west virginia"|"wv") echo "西弗吉尼亚州" ;;
+        "wisconsin"|"wi") echo "威斯康星州" ;;
+        "wyoming"|"wy") echo "怀俄明州" ;;
+        "ontario") echo "安大略省" ;;
+        "quebec"|"québec") echo "魁北克省" ;;
+        "british columbia") echo "不列颠哥伦比亚省" ;;
+        "england") echo "英格兰" ;;
+        "scotland") echo "苏格兰" ;;
+        "hesse"|"hessen") echo "黑森州" ;;
+        "bavaria"|"bayern") echo "巴伐利亚州" ;;
+        "north rhine-westphalia"|"nordrhein-westfalen") echo "北莱茵-威斯特法伦州" ;;
+        "north holland"|"noord-holland") echo "北荷兰省" ;;
+        "south holland"|"zuid-holland") echo "南荷兰省" ;;
+        "ile-de-france"|"île-de-france") echo "法兰西岛" ;;
+        "hauts-de-france") echo "上法兰西大区" ;;
+        "grand est") echo "大东部大区" ;;
+        "provence-alpes-cote d'azur"|"provence-alpes-côte d'azur") echo "普罗旺斯-阿尔卑斯-蓝色海岸" ;;
+        "saxony"|"sachsen") echo "萨克森州" ;;
+        "zurich"|"zürich") echo "苏黎世州" ;;
+        "vienna"|"wien") echo "维也纳" ;;
+        "tokyo") echo "东京都" ;;
+        "osaka") echo "大阪府" ;;
+        "seoul") echo "首尔特别市" ;;
+        "new south wales") echo "新南威尔士州" ;;
+        "victoria") echo "维多利亚州" ;;
+        "hong kong") echo "香港" ;;
+        "singapore") echo "新加坡" ;;
+        "taipei"|"taipei city") echo "台北市" ;;
+        *) printf '%s' "$r" ;;
+    esac
+}
+
+translate_geo_city_zh() {
+    local c="$1"
+    case "${c,,}" in
+        "kansas city"|"north kansas city") echo "堪萨斯城" ;;
+        "st. louis"|"saint louis"|"st louis") echo "圣路易斯" ;;
+        "seattle") echo "西雅图" ;;
+        "spokane") echo "斯波坎" ;;
+        "portland") echo "波特兰" ;;
+        "hillsboro") echo "希尔斯伯勒" ;;
+        "los angeles") echo "洛杉矶" ;;
+        "san jose") echo "圣何塞" ;;
+        "san francisco") echo "旧金山" ;;
+        "santa clara") echo "圣克拉拉" ;;
+        "fremont") echo "弗里蒙特" ;;
+        "san diego") echo "圣迭戈" ;;
+        "sacramento") echo "萨克拉门托" ;;
+        "las vegas") echo "拉斯维加斯" ;;
+        "phoenix") echo "凤凰城" ;;
+        "salt lake city") echo "盐湖城" ;;
+        "denver") echo "丹佛" ;;
+        "dallas") echo "达拉斯" ;;
+        "houston") echo "休斯敦" ;;
+        "austin") echo "奥斯汀" ;;
+        "san antonio") echo "圣安东尼奥" ;;
+        "chicago") echo "芝加哥" ;;
+        "minneapolis") echo "明尼阿波利斯" ;;
+        "detroit") echo "底特律" ;;
+        "columbus") echo "哥伦布" ;;
+        "cleveland") echo "克利夫兰" ;;
+        "indianapolis") echo "印第安纳波利斯" ;;
+        "nashville") echo "纳什维尔" ;;
+        "atlanta") echo "亚特兰大" ;;
+        "miami") echo "迈阿密" ;;
+        "tampa") echo "坦帕" ;;
+        "orlando") echo "奥兰多" ;;
+        "jacksonville") echo "杰克逊维尔" ;;
+        "charlotte") echo "夏洛特" ;;
+        "raleigh") echo "罗利" ;;
+        "ashburn") echo "阿什本" ;;
+        "reston") echo "雷斯顿" ;;
+        "manassas") echo "马纳萨斯" ;;
+        "norfolk") echo "诺福克" ;;
+        "washington"|"washington, d.c.") echo "华盛顿" ;;
+        "baltimore") echo "巴尔的摩" ;;
+        "philadelphia") echo "费城" ;;
+        "pittsburgh") echo "匹兹堡" ;;
+        "new york"|"new york city") echo "纽约" ;;
+        "buffalo") echo "布法罗" ;;
+        "secaucus") echo "锡考克斯" ;;
+        "newark") echo "纽瓦克" ;;
+        "piscataway") echo "皮斯卡塔韦" ;;
+        "clifton") echo "克利夫顿" ;;
+        "boston") echo "波士顿" ;;
+        "toronto") echo "多伦多" ;;
+        "montreal"|"montréal") echo "蒙特利尔" ;;
+        "vancouver") echo "温哥华" ;;
+        "london") echo "伦敦" ;;
+        "manchester") echo "曼彻斯特" ;;
+        "coventry") echo "考文垂" ;;
+        "amsterdam") echo "阿姆斯特丹" ;;
+        "rotterdam") echo "鹿特丹" ;;
+        "frankfurt"|"frankfurt am main") echo "法兰克福" ;;
+        "nuremberg"|"nürnberg") echo "纽伦堡" ;;
+        "falkenstein") echo "法尔肯施泰因" ;;
+        "munich"|"münchen") echo "慕尼黑" ;;
+        "berlin") echo "柏林" ;;
+        "dusseldorf"|"düsseldorf") echo "杜塞尔多夫" ;;
+        "paris") echo "巴黎" ;;
+        "roubaix") echo "鲁贝" ;;
+        "gravelines") echo "格拉沃利讷" ;;
+        "strasbourg") echo "斯特拉斯堡" ;;
+        "marseille") echo "马赛" ;;
+        "zurich"|"zürich") echo "苏黎世" ;;
+        "geneva"|"genève") echo "日内瓦" ;;
+        "vienna"|"wien") echo "维也纳" ;;
+        "milan"|"milano") echo "米兰" ;;
+        "rome"|"roma") echo "罗马" ;;
+        "madrid") echo "马德里" ;;
+        "barcelona") echo "巴塞罗那" ;;
+        "lisbon"|"lisboa") echo "里斯本" ;;
+        "brussels"|"bruxelles") echo "布鲁塞尔" ;;
+        "luxembourg") echo "卢森堡" ;;
+        "dublin") echo "都柏林" ;;
+        "stockholm") echo "斯德哥尔摩" ;;
+        "oslo") echo "奥斯陆" ;;
+        "helsinki") echo "赫尔辛基" ;;
+        "copenhagen") echo "哥本哈根" ;;
+        "warsaw"|"warszawa") echo "华沙" ;;
+        "prague"|"praha") echo "布拉格" ;;
+        "bucharest") echo "布加勒斯特" ;;
+        "budapest") echo "布达佩斯" ;;
+        "sofia") echo "索非亚" ;;
+        "istanbul") echo "伊斯坦布尔" ;;
+        "moscow") echo "莫斯科" ;;
+        "dubai") echo "迪拜" ;;
+        "mumbai") echo "孟买" ;;
+        "pune") echo "浦那" ;;
+        "chennai") echo "金奈" ;;
+        "bengaluru"|"bangalore") echo "班加罗尔" ;;
+        "singapore") echo "新加坡" ;;
+        "kuala lumpur") echo "吉隆坡" ;;
+        "bangkok") echo "曼谷" ;;
+        "jakarta") echo "雅加达" ;;
+        "manila") echo "马尼拉" ;;
+        "ho chi minh city") echo "胡志明市" ;;
+        "hanoi") echo "河内" ;;
+        "hong kong"|"central") echo "香港" ;;
+        "taipei") echo "台北" ;;
+        "taichung") echo "台中" ;;
+        "kaohsiung") echo "高雄" ;;
+        "tokyo") echo "东京" ;;
+        "osaka") echo "大阪" ;;
+        "seoul") echo "首尔" ;;
+        "sydney") echo "悉尼" ;;
+        "melbourne") echo "墨尔本" ;;
+        "auckland") echo "奥克兰" ;;
+        "sao paulo"|"são paulo") echo "圣保罗" ;;
+        "santiago") echo "圣地亚哥" ;;
+        "mexico city") echo "墨西哥城" ;;
+        "johannesburg") echo "约翰内斯堡" ;;
+        *) printf '%s' "$c" ;;
+    esac
+}
+
+# Resolve a single ATOMIC geolocation tuple across up to 7 GeoIP databases + RFC 8805 Geofeed + PTR hints.
+# Never mixes city/state from one DB with postal code/coordinates/timezone from a conflicting DB.
+# Input stdin lines: source|weight|cc|region_en|city_en|post|lat|lon|tz|region_zh|city_zh
+# Args: <consensus_cc> <ptr_host> <gf_tuple: cc|reg|city|post> <lang_code>
+# Output: region_disp|city_disp|post|lat|lon|tz
+resolve_consensus_geo_tuple() {
+    local target_cc="$1" ptr_host="$2" gf_tuple="$3" lang_c="${4:-cn}"
+    local raw_res
+    raw_res=$(LC_ALL=C awk -F'|' -v TCC="${target_cc^^}" -v PTR="${ptr_host,,}" -v GF="$gf_tuple" '
+    function norm_city(s,   r) {
+        r = tolower(s)
+        sub(/[ \t]+am[ \t]+main$/, "", r)
+        sub(/^new york city$/, "newyork", r)
+        sub(/^saint[ \t]+/, "st ", r)
+        sub(/^st\.[ \t]*/, "st ", r)
+        gsub(/[^a-z0-9]/, "", r)
+        return r
+    }
+    function is_num_coord(la, lo,   a, o) {
+        if (la !~ /^-?[0-9]+(\.[0-9]+)?$/ || lo !~ /^-?[0-9]+(\.[0-9]+)?$/) return 0
+        a = la + 0; o = lo + 0
+        if (a < -90 || a > 90 || o < -180 || o > 180) return 0
+        if (a > -0.01 && a < 0.01 && o > -0.01 && o < 0.01) return 0
+        return 1
+    }
+    function close_coords(la1, lo1, la2, lo2, max_deg,   dlat, ml, c, dlon) {
+        if (!is_num_coord(la1, lo1) || !is_num_coord(la2, lo2)) return 0
+        dlat = (la1 + 0) - (la2 + 0)
+        if (dlat < 0) dlat = -dlat
+        if (dlat > max_deg) return 0
+        ml = ((la1 + 0) + (la2 + 0)) * 0.5
+        if (ml < 0) ml = -ml
+        c = 1.0 - (ml / 90.0) * 0.45
+        dlon = ((lo1 + 0) - (lo2 + 0)) * c
+        if (dlon < 0) dlon = -dlon
+        return ((dlat * dlat + dlon * dlon) <= (max_deg * max_deg))
+    }
+    function ptr_matches_city(ptr, nc) {
+        if (ptr == "" || nc == "") return 0
+        if (index(ptr, nc) > 0 && length(nc) >= 4) return 1
+        if (nc == "kansascity" && ptr ~ /(^|[^a-z])(mci|mkc)([^a-z]|$)/) return 1
+        if (nc == "seattle" && ptr ~ /(^|[^a-z])sea([^a-z]|$)/) return 1
+        if (nc == "losangeles" && ptr ~ /(^|[^a-z])lax([^a-z]|$)/) return 1
+        if (nc == "sanjose" && ptr ~ /(^|[^a-z])sjc([^a-z]|$)/) return 1
+        if (nc == "sanfrancisco" && ptr ~ /(^|[^a-z])sfo([^a-z]|$)/) return 1
+        if (nc == "dallas" && ptr ~ /(^|[^a-z])(dfw|dal)([^a-z]|$)/) return 1
+        if (nc == "chicago" && ptr ~ /(^|[^a-z])(ord|chi)([^a-z]|$)/) return 1
+        if (nc == "ashburn" && ptr ~ /(^|[^a-z])(iad|ash|wdc)([^a-z]|$)/) return 1
+        if ((nc == "newyork" || nc == "secaucus" || nc == "newark") && ptr ~ /(^|[^a-z])(nyc|ewr|jfk|lga)([^a-z]|$)/) return 1
+        if (nc == "miami" && ptr ~ /(^|[^a-z])mia([^a-z]|$)/) return 1
+        if (nc == "atlanta" && ptr ~ /(^|[^a-z])atl([^a-z]|$)/) return 1
+        if (nc == "phoenix" && ptr ~ /(^|[^a-z])phx([^a-z]|$)/) return 1
+        if (nc == "denver" && ptr ~ /(^|[^a-z])den([^a-z]|$)/) return 1
+        if (nc == "saltlakecity" && ptr ~ /(^|[^a-z])slc([^a-z]|$)/) return 1
+        if (nc == "frankfurt" && ptr ~ /(^|[^a-z])fra([^a-z]|$)/) return 1
+        if (nc == "amsterdam" && ptr ~ /(^|[^a-z])ams([^a-z]|$)/) return 1
+        if (nc == "london" && ptr ~ /(^|[^a-z])(lon|lhr)([^a-z]|$)/) return 1
+        if (nc == "paris" && ptr ~ /(^|[^a-z])(par|cdg)([^a-z]|$)/) return 1
+        if (nc == "zurich" && ptr ~ /(^|[^a-z])zrh([^a-z]|$)/) return 1
+        if (nc == "vienna" && ptr ~ /(^|[^a-z])vie([^a-z]|$)/) return 1
+        if (nc == "tokyo" && ptr ~ /(^|[^a-z])(tyo|nrt|hnd)([^a-z]|$)/) return 1
+        if (nc == "osaka" && ptr ~ /(^|[^a-z])(osa|kix)([^a-z]|$)/) return 1
+        if (nc == "hongkong" && ptr ~ /(^|[^a-z])hkg([^a-z]|$)/) return 1
+        if (nc == "taipei" && ptr ~ /(^|[^a-z])tpe([^a-z]|$)/) return 1
+        if (nc == "singapore" && ptr ~ /(^|[^a-z])(sin|sgp)([^a-z]|$)/) return 1
+        if (nc == "sydney" && ptr ~ /(^|[^a-z])syd([^a-z]|$)/) return 1
+        return 0
+    }
+    BEGIN {
+        n = 0; has_tcc = 0; has_city = 0
+        gf_cc = ""; gf_reg = ""; gf_city = ""; gf_post = ""; gf_nc = ""
+        if (GF != "") {
+            ng = split(GF, ga, "|")
+            gf_cc = toupper(ga[1])
+            gf_reg = (ng >= 2 ? ga[2] : "")
+            gf_city = (ng >= 3 ? ga[3] : "")
+            gf_post = (ng >= 4 ? ga[4] : "")
+            if (TCC != "" && gf_cc != "" && gf_cc != TCC) {
+                gf_cc = ""; gf_reg = ""; gf_city = ""; gf_post = ""
+            }
+            gf_nc = norm_city(gf_city)
+        }
+    }
+    NF >= 8 {
+        c_cc = toupper($3)
+        c_reg = $4; c_cty = $5; c_pst = $6; c_lat = $7; c_lon = $8; c_tz = $9
+        c_rzh = (NF >= 10 ? $10 : ""); c_czh = (NF >= 11 ? $11 : "")
+        if (c_cty == "" && !is_num_coord(c_lat, c_lon)) next
+        n++
+        src[n] = $1; wt[n] = ($2 + 0 > 0 ? $2 + 0 : 1.0)
+        cc[n] = c_cc; reg[n] = c_reg; cty[n] = c_cty; nc[n] = norm_city(c_cty)
+        pst[n] = c_pst; lat[n] = c_lat; lon[n] = c_lon; tz[n] = c_tz
+        rzh[n] = c_rzh; czh[n] = c_czh
+        if (TCC != "" && c_cc == TCC) {
+            has_tcc = 1
+            if (nc[n] != "") has_city = 1
+        } else if (TCC == "" && nc[n] != "") {
+            has_city = 1
+        }
+    }
+    END {
+        m = 0
+        for (i = 1; i <= n; i++) {
+            if (has_tcc && cc[i] != TCC) continue
+            if (has_city && nc[i] == "") continue
+            valid[++m] = i
+        }
+        if (m == 0) {
+            if (gf_city != "") printf "%s|%s|%s|||%s|%s|\n", gf_reg, gf_city, gf_post, "", ""
+            exit
+        }
+
+        n_cl = 0
+        for (k = 1; k <= m; k++) {
+            i = valid[k]
+            placed = 0
+            for (c = 1; c <= n_cl; c++) {
+                rep = cl_rep[c]
+                if ((nc[i] != "" && nc[i] == nc[rep]) || close_coords(lat[i], lon[i], lat[rep], lon[rep], 0.58)) {
+                    cl_id[k] = c
+                    cl_score[c] += wt[i]
+                    placed = 1
+                    break
+                }
+            }
+            if (!placed) {
+                n_cl++
+                cl_rep[n_cl] = i
+                cl_id[k] = n_cl
+                cl_score[n_cl] = wt[i]
+            }
+        }
+
+        best_c = 1; best_sc = -1; gf_matched_c = 0
+        for (c = 1; c <= n_cl; c++) {
+            rep = cl_rep[c]
+            if (gf_nc != "" && nc[rep] == gf_nc) {
+                cl_score[c] += 3.5
+                gf_matched_c = c
+            }
+            if (ptr_matches_city(PTR, nc[rep])) {
+                cl_score[c] += 1.5
+            }
+            if (cl_score[c] > best_sc) {
+                best_sc = cl_score[c]
+                best_c = c
+            }
+        }
+
+        if (gf_city != "" && gf_matched_c == 0 && best_sc < 3.0) {
+            printf "%s|%s|%s|||||\n", gf_reg, gf_city, gf_post
+            exit
+        }
+
+        # Pick highest-weight anchor inside the winning cluster (preferring full city+coords)
+        anc = 0; anc_w = -1
+        for (k = 1; k <= m; k++) {
+            if (cl_id[k] != best_c) continue
+            i = valid[k]
+            eff_w = wt[i] + (is_num_coord(lat[i], lon[i]) ? 0.25 : 0) + (tz[i] != "" ? 0.1 : 0)
+            if (eff_w > anc_w) { anc_w = eff_w; anc = i }
+        }
+        if (anc == 0) anc = cl_rep[best_c]
+
+        o_reg = reg[anc]; o_cty = cty[anc]; o_pst = pst[anc]
+        o_lat = (is_num_coord(lat[anc], lon[anc]) ? lat[anc] : "")
+        o_lon = (is_num_coord(lat[anc], lon[anc]) ? lon[anc] : "")
+        o_tz  = tz[anc]
+        o_rzh = rzh[anc]; o_czh = czh[anc]
+
+        if (best_c == gf_matched_c && gf_post != "" && o_pst == "") o_pst = gf_post
+
+        # Fill any missing attributes STRICTLY from members inside the SAME winning cluster
+        for (k = 1; k <= m; k++) {
+            if (cl_id[k] != best_c) continue
+            i = valid[k]
+            if (o_reg == "" && reg[i] != "") o_reg = reg[i]
+            if (o_cty == "" && cty[i] != "") o_cty = cty[i]
+            if (o_pst == "" && pst[i] != "") o_pst = pst[i]
+            if (o_lat == "" && is_num_coord(lat[i], lon[i])) { o_lat = lat[i]; o_lon = lon[i] }
+            if (o_tz  == "" && tz[i] != "")  o_tz = tz[i]
+            if (o_rzh == "" && rzh[i] != "") o_rzh = rzh[i]
+            if (o_czh == "" && czh[i] != "") o_czh = czh[i]
+        }
+        printf "%s|%s|%s|%s|%s|%s|%s|%s\n", o_reg, o_cty, o_pst, o_lat, o_lon, o_tz, o_rzh, o_czh
+    }')
+
+    local o_reg="" o_cty="" o_pst="" o_lat="" o_lon="" o_tz="" o_rzh="" o_czh=""
+    IFS='|' read -r o_reg o_cty o_pst o_lat o_lon o_tz o_rzh o_czh <<<"$raw_res"
+    local disp_reg="$o_reg" disp_cty="$o_cty"
+    if [[ "$lang_c" == "cn" ]]; then
+        if [[ -n "$o_rzh" ]]; then
+            disp_reg="$o_rzh"
+        elif [[ -n "$o_reg" ]]; then
+            disp_reg=$(translate_geo_region_zh "$o_reg")
+        fi
+        if [[ -n "$o_czh" ]]; then
+            disp_cty="$o_czh"
+        elif [[ -n "$o_cty" ]]; then
+            disp_cty=$(translate_geo_city_zh "$o_cty")
+        fi
+    fi
+    printf '%s|%s|%s|%s|%s|%s\n' "$disp_reg" "$disp_cty" "$o_pst" "$o_lat" "$o_lon" "$o_tz"
 }
 
 # Determine Native IP (1) vs Broadcast/Anycast IP (0) strictly from authoritative
@@ -718,6 +1235,7 @@ probe_authoritative_rir() {
                  ([.[]? | select((.key|ascii_downcase) as $k | $k=="route" or $k=="route6") | clean(.value)][0] // "") as $rp |
                  .[]? | select((.key|ascii_downcase) as $k | $k=="mnt-by" or $k=="remarks") | {p: $rp, m: clean(.value)})
              ] | map(. + {l: detect_lease(.m)}) | map(select(.l != "")) | .[0] // null) as $lease |
+            ([ $last[]? | select((.key|ascii_downcase) as $k | $k=="geofeed" or $k=="remarks") | clean(.value) | capture("(?<u0>https://[A-Za-z0-9._~:/?#\\[\\]@!$&()*+,;=%-]+\\.(?:csv|txt))"; "i") | .u0 ][0] // "") as $wgf |
             "w_pfx=" + clean($wpfx),
             "w_netname=" + clean($wnet),
             "w_org_strict=" + clean($worg_strict),
@@ -726,6 +1244,7 @@ probe_authoritative_rir() {
             "w_status=" + clean($wstatus),
             "w_mnt=" + clean($wmnt),
             "w_date=" + (clean($wdt) | if length >= 10 then .[0:10] elif length >= 7 then .[0:7] else . end),
+            "w_geofeed=" + $wgf,
             "irr_descr=" + $irr_descr,
             "auth_lease_matched=" + (if $lease != null then "true" else "" end),
             "auth_lease_name=" + (if $lease != null then $lease.l else "" end),
@@ -835,6 +1354,16 @@ probe_authoritative_rir() {
          else empty end)
     ' <<<"$raw_hops" >"$sub_dir/bgp" 2>/dev/null || true
 
+    local gf_url="" gf_tuple="" gf_re='^https://[A-Za-z0-9._~:/?#@!$&()*+,;=%-]+$'
+    [[ -f "$sub_dir/whois" ]] && gf_url=$(sed -n 's/^w_geofeed=//p' "$sub_dir/whois" | head -n 1)
+    if [[ "$gf_url" =~ $gf_re ]]; then
+        local gf_csv
+        gf_csv=$(curl_aux -fsSL --max-time 3 -r 0-262143 "$gf_url" 2>/dev/null || true)
+        if [[ -n "$gf_csv" ]] && declare -F resolve_rfc8805_geofeed_entry >/dev/null 2>&1; then
+            gf_tuple=$(resolve_rfc8805_geofeed_entry "$ip" <<<"$gf_csv" || true)
+        fi
+    fi
+
     {
         echo "auth_asn=$cur_asn"
         echo "bgp_pfx=$bgp_pfx"
@@ -843,6 +1372,7 @@ probe_authoritative_rir() {
         echo "rir_date=$final_rir_date"
         echo "rir_cc=$rir_cc"
         echo "bgp_anycast=$(cat "$sub_dir/bgp_anycast" 2>/dev/null || echo 0)"
+        [[ -n "$gf_tuple" ]] && echo "gf_tuple=$gf_tuple"
         [[ -f "$sub_dir/rdap_as" ]] && cat "$sub_dir/rdap_as"
         [[ -f "$sub_dir/rdap_ip" ]] && cat "$sub_dir/rdap_ip"
         [[ -f "$sub_dir/whois" ]] && cat "$sub_dir/whois"
@@ -883,9 +1413,16 @@ probe_db_ipregistry() {
     fi
     jq -r '
         def b(x): if x == null then "" else (x|tostring) end;
+        def s(x): if x == null then "" else (x|tostring|gsub("[\r\n|]"; " ")) end;
         "utype=" + (.connection.type // ""),
         "ctype=" + (.company.type // ""),
         "cc=" + (.location.country.code // ""),
+        "region=" + s(.location.region.name),
+        "city=" + s(.location.city),
+        "post=" + s(.location.postal),
+        "lat=" + b(.location.latitude),
+        "lon=" + b(.location.longitude),
+        "tz=" + s(.time_zone.id),
         "ptr=" + (.hostname // ""),
         "proxy=" + b(.security.is_proxy or .security.is_residential_proxy),
         "tor=" + b(.security.is_tor or .security.is_tor_exit),
@@ -975,10 +1512,18 @@ probe_db_ipinfo() {
     fi
     jq -r '
         def b(x): if x == null then "" else (x|tostring) end;
+        def s(x): if x == null then "" else (x|tostring|gsub("[\r\n|]"; " ")) end;
         .data as $d |
+        (($d.loc // "") | split(",")) as $ll |
         ($d.asn.type // "") as $at |
         ($d.company.type // $at) as $ct |
         "cc=" + ($d.country // ""),
+        "region=" + s($d.region),
+        "city=" + s($d.city),
+        "post=" + s($d.postal),
+        "lat=" + (if ($ll|length) >= 2 then ($ll[0]|gsub("[[:space:]]";"")) else "" end),
+        "lon=" + (if ($ll|length) >= 2 then ($ll[1]|gsub("[[:space:]]";"")) else "" end),
+        "tz=" + s($d.timezone),
         "ctype=" + $ct,
         "utype=" + (
             if $d.privacy.tor == true then "tor"
@@ -1009,7 +1554,14 @@ probe_db_ipwhois() {
     fi
     jq -r '
         def b(x): if x == null then "" else (x|tostring) end;
+        def s(x): if x == null then "" else (x|tostring|gsub("[\r\n|]"; " ")) end;
         "cc=" + (.country_code // ""),
+        "region=" + s(.region),
+        "city=" + s(.city),
+        "post=" + s(.postal),
+        "lat=" + b(.latitude),
+        "lon=" + b(.longitude),
+        "tz=" + (if (.timezone | type) == "object" then s(.timezone.id) else s(.timezone) end),
         "proxy=" + b(.security.proxy),
         "tor=" + b(.security.tor),
         "vpn=" + b(.security.vpn),
@@ -1026,7 +1578,14 @@ probe_db_ipquery() {
     fi
     jq -r '
         def b(x): if x == null then "" else (x|tostring) end;
+        def s(x): if x == null then "" else (x|tostring|gsub("[\r\n|]"; " ")) end;
         "cc=" + (.location.country_code // ""),
+        "region=" + s(.location.state),
+        "city=" + s(.location.city),
+        "post=" + s(.location.zipcode),
+        "lat=" + b(.location.latitude),
+        "lon=" + b(.location.longitude),
+        "tz=" + s(.location.timezone),
         "score=" + b(.risk.risk_score),
         "proxy=" + b(.risk.is_proxy),
         "tor=" + b(.risk.is_tor),
@@ -1046,7 +1605,14 @@ probe_db_ipapi_com() {
     fi
     jq -r '
         def b(x): if x == null then "" else (x|tostring) end;
+        def s(x): if x == null then "" else (x|tostring|gsub("[\r\n|]"; " ")) end;
         "cc=" + (.countryCode // ""),
+        "region=" + s(.regionName),
+        "city=" + s(.city),
+        "post=" + s(.zip),
+        "lat=" + b(.lat),
+        "lon=" + b(.lon),
+        "tz=" + s(.timezone),
         "ptr=" + (.reverse // ""),
         "proxy=" + b(.proxy),
         "srv=" + b(.hosting),
@@ -1552,14 +2118,13 @@ probe_ai_meta() {
     ) &
     wait
 
-    local resp="" ig_body="" code="" body="" meta_cc="" is_allowed="" tos_reg=""
+    local resp="" ig_body="" code="" body="" meta_cc="" ig_cc="" is_allowed="" tos_reg=""
     [[ -f "$ai_f" ]] && resp=$(cat "$ai_f")
     [[ -f "$ig_f" ]] && ig_body=$(cat "$ig_f")
     rm -f "$ai_f" "$ig_f"
 
     if [[ -n "$ig_body" ]]; then
-        meta_cc=$(printf '%s' "$ig_body" | sed -n 's/.*"PolarisSiteData",\[\],{"country_code":"\([A-Z]\{2\}\)".*/\1/p' | head -n 1)
-        [[ -z "$meta_cc" ]] && meta_cc=$(printf '%s' "$ig_body" | grep -oE '"country_code":"[A-Z]{2}"' | head -n 1 | cut -d'"' -f4)
+        ig_cc=$(printf '%s' "$ig_body" | sed -n 's/.*"PolarisSiteData",\[\],{[^}]*"country_code":"\([A-Z]\{2\}\)".*/\1/p' | head -n 1)
     fi
 
     if [[ -n "$resp" ]]; then
@@ -1568,20 +2133,36 @@ probe_ai_meta() {
     fi
     if [[ -n "$body" ]]; then
         is_allowed=$(printf '%s' "$body" | grep -oE '\\?"isAllowed\\?":(true|false)' | head -n 1 | grep -oE '(true|false)' || true)
-        if [[ -z "$meta_cc" ]]; then
-            tos_reg=$(printf '%s' "$body" | sed -n 's/.*\\"isAllowed\\":[^,]*,\\"blockReason\\":[^,]*,\\"tosRegion\\":\\"\([A-Z]\{2\}\)\\".*/\1/p' | head -n 1)
-            [[ "$tos_reg" == "UK" ]] && tos_reg="GB"
-            [[ "$tos_reg" != "EU" ]] && meta_cc="$tos_reg"
+        tos_reg=$(printf '%s' "$body" | grep -oE '\\?"isAllowed\\?":(true|false),\\?"blockReason\\?":[^,]+,\\?"tosRegion\\?":\\?"[A-Z]{2,3}\\?"' | head -n 1 | grep -oE '[A-Z]{2,3}\\?"$' | tr -d '\\"' || true)
+        [[ "$tos_reg" == "UK" ]] && tos_reg="GB"
+        [[ "$tos_reg" == "EU" || "$tos_reg" == "ROW" ]] && tos_reg=""
+    fi
+
+    if [[ "$is_allowed" == "true" && -n "$tos_reg" ]]; then
+        meta_cc="$tos_reg"
+    else
+        meta_cc="${ig_cc:-$tos_reg}"
+    fi
+
+    if [[ -z "$code" || "$code" == "000" ]]; then
+        [[ "$stack" == "6" && -z "$meta_cc" ]] && write_media_res "$out" "noipv6" "" "" "" || write_media_res "$out" "bad" "$meta_cc" "" "$meta_cc"
+        return
+    fi
+
+    if [[ "$is_allowed" == "false" || "$body" == *"AbraGeoBlockedErrorRoot"* || "${body,,}" == *"not yet available in your country"* ]]; then
+        if [[ "$meta_cc" == "CN" ]]; then
+            write_media_res "$out" "cn" "CN" "" "CN"
+        else
+            write_media_res "$out" "no" "$meta_cc" "" "$meta_cc"
         fi
+        return
+    elif [[ "$is_allowed" == "true" ]]; then
+        write_media_res "$out" "yes" "$meta_cc" "$mth" "$meta_cc"
+        return
     fi
 
     if [[ "$meta_cc" == "CN" ]]; then
         write_media_res "$out" "cn" "CN" "" "CN"
-        return
-    fi
-
-    if [[ -z "$code" || "$code" == "000" ]]; then
-        write_media_res "$out" "bad" "$meta_cc" "" "$meta_cc"
         return
     fi
 
@@ -1591,9 +2172,7 @@ probe_ai_meta() {
             return ;;
     esac
 
-    if [[ "$is_allowed" == "false" || "$body" == *"AbraGeoBlockedErrorRoot"* || "${body,,}" == *"not yet available in your country"* ]]; then
-        write_media_res "$out" "no" "$meta_cc" "" "$meta_cc"
-    elif [[ "$is_allowed" == "true" || ( "$code" == "200" && ( "$body" == *"KadabraRootContainer"* || "$body" == *"AbraRoot"* ) ) ]]; then
+    if [[ "$code" == "200" && ( "$body" == *"KadabraRootContainer"* || "$body" == *"AbraRoot"* ) ]]; then
         write_media_res "$out" "yes" "$meta_cc" "$mth" "$meta_cc"
     elif [[ "$code" == "403" || "$code" == "451" ]]; then
         write_media_res "$out" "no" "$meta_cc" "" "$meta_cc"
@@ -1601,6 +2180,136 @@ probe_ai_meta() {
         write_media_res "$out" "limited" "$meta_cc" "" "$meta_cc"
     else
         write_media_res "$out" "bad" "$meta_cc" "" "$meta_cc"
+    fi
+}
+
+# ==============================================================================
+# Stage 2B: Passive, Single-Shot Search & High-Sensitivity Web Access Probes
+# Strictly passive HTTP status / official API checks (zero CAPTCHA/Turnstile interaction,
+# zero repeated/advanced search queries that could degrade IP reputation).
+# ==============================================================================
+
+probe_web_google_search() {
+    local stack="$1" out="$2"
+    if [[ "$stack" == "6" && -z "$(resolve_aaaa "www.google.com")" ]]; then
+        write_media_res "$out" "noipv6" "" "" "no_aaaa"
+        return 0
+    fi
+    local hdr_f="${out}.h" body_f="${out}.b" code="" loc_hdr="" reg="" rc=0
+    code=$(curl_s "$stack" "https://www.google.com/search?q=linux&hl=en" \
+        -sS -o "$body_f" -D "$hdr_f" --max-time 7 -A "$UA_CHROME" \
+        -H "Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8" \
+        -H "Accept-Language: en-US,en;q=0.9" \
+        -b "CONSENT=YES+cb.20220301-11-p0.en+FX+700" \
+        -w "%{http_code}" 2>/dev/null) || rc=$?
+    [[ -f "$hdr_f" ]] && loc_hdr=$(awk 'tolower($1)=="location:" {print $2; exit}' "$hdr_f" | tr -d '\r')
+    if [[ "$code" == "200" && -s "$body_f" ]]; then
+        local foot
+        foot=$(sed -n 's/.*class="[^"]*O3yKUb[^"]*"[^>]*>[[:space:]]*\([^<]*\)[[:space:]]*<.*/\1/p' "$body_f" | head -n 1)
+        [[ -n "$foot" ]] && reg=$(country_name_to_iso2 "$foot")
+    fi
+    if [[ "$code" == "429" || "$loc_hdr" == *"/sorry/"* ]] || \
+       { [[ -f "$body_f" ]] && grep -qiE '/sorry/index|g-recaptcha|unusual traffic from your computer' "$body_f" 2>/dev/null; }; then
+        rm -f "$hdr_f" "$body_f"
+        write_media_res "$out" "captcha" "$reg" "" "google_sorry"
+        return 0
+    fi
+    rm -f "$hdr_f" "$body_f"
+    if [[ "$code" == "200" || "$code" == "301" || "$code" == "302" ]]; then
+        write_media_res "$out" "pass" "$reg" "" "http_${code}"
+    elif [[ "$code" == "403" ]]; then
+        write_media_res "$out" "no" "$reg" "" "http_403"
+    elif [[ "$stack" == "6" && "$rc" -eq 6 ]]; then
+        write_media_res "$out" "noipv6" "" "" "no_aaaa"
+    else
+        write_media_res "$out" "bad" "$reg" "" "http_${code:-000}"
+    fi
+}
+
+probe_web_duckduckgo() {
+    local stack="$1" out="$2"
+    if [[ "$stack" == "6" && -z "$(resolve_aaaa "html.duckduckgo.com")" ]]; then
+        write_media_res "$out" "noipv6" "" "" "no_aaaa"
+        return 0
+    fi
+    local body_f="${out}.b" code="" rc=0
+    code=$(curl_s "$stack" "https://html.duckduckgo.com/html/?q=linux" \
+        -sS -o "$body_f" --max-time 7 -A "$UA_CHROME" \
+        -H "Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8" \
+        -H "Accept-Language: en-US,en;q=0.9" \
+        -w "%{http_code}" 2>/dev/null) || rc=$?
+    if [[ "$code" == "202" || "$code" == "418" || "$code" == "429" ]] || \
+       { [[ -f "$body_f" ]] && grep -qiE 'anomaly-modal|cc=botnet|bots use DuckDuckGo' "$body_f" 2>/dev/null; }; then
+        rm -f "$body_f"
+        write_media_res "$out" "captcha" "" "" "ddg_challenge"
+        return 0
+    fi
+    rm -f "$body_f"
+    if [[ "$code" == "200" ]]; then
+        write_media_res "$out" "pass" "" "" "http_200"
+    elif [[ "$code" == "403" ]]; then
+        write_media_res "$out" "no" "" "" "http_403"
+    elif [[ "$stack" == "6" && "$rc" -eq 6 ]]; then
+        write_media_res "$out" "noipv6" "" "" "no_aaaa"
+    else
+        write_media_res "$out" "bad" "" "" "http_${code:-000}"
+    fi
+}
+
+probe_web_cloudflare_edge() {
+    local stack="$1" out="$2"
+    local trace_txt="" cf_loc="" cf_colo="" hdr_f="${out}.h" code=""
+    trace_txt=$(curl_s "$stack" "https://www.cloudflare.com/cdn-cgi/trace" -fsS --max-time 5 -A "$UA_CHROME" 2>/dev/null || true)
+    if [[ -n "$trace_txt" ]]; then
+        cf_loc=$(sed -n 's/^loc=//p' <<<"$trace_txt" | head -n 1 | tr -d '\r')
+        cf_colo=$(sed -n 's/^colo=//p' <<<"$trace_txt" | head -n 1 | tr -d '\r')
+    fi
+    code=$(curl_s "$stack" "https://stackoverflow.com/questions" \
+        -sS -o /dev/null -D "$hdr_f" --max-time 7 -A "$UA_CHROME" \
+        -H "Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8" \
+        -H "Accept-Language: en-US,en;q=0.9" \
+        -w "%{http_code}" 2>/dev/null || true)
+    if [[ -f "$hdr_f" ]] && grep -qiE '^cf-mitigated:[[:space:]]*challenge' "$hdr_f" 2>/dev/null; then
+        rm -f "$hdr_f"
+        write_media_res "$out" "captcha" "$cf_loc" "" "${cf_colo:-cf_challenge}"
+        return 0
+    fi
+    rm -f "$hdr_f"
+    if [[ "$code" == "200" || "$code" == "301" || "$code" == "302" ]]; then
+        write_media_res "$out" "pass" "$cf_loc" "" "${cf_colo:-http_200}"
+    elif [[ "$code" == "403" || "$code" == "429" || "$code" == "503" ]]; then
+        write_media_res "$out" "captcha" "$cf_loc" "" "${cf_colo:-http_${code}}"
+    elif [[ -n "$cf_loc" ]]; then
+        write_media_res "$out" "pass" "$cf_loc" "" "${cf_colo:-trace_only}"
+    else
+        write_media_res "$out" "bad" "" "" "http_${code:-000}"
+    fi
+}
+
+probe_web_wikipedia_block() {
+    local stack="$1" ip="$2" out="$3"
+    local resp=""
+    resp=$(curl_s "$stack" "https://en.wikipedia.org/w/api.php?action=query&list=blocks|globalblocks&bkip=${ip}&bgip=${ip}&bgprop=target|reason|range&format=json" \
+        -fsS --max-time 7 -A "$UA_PASTE" 2>/dev/null || true)
+    if [[ -z "$resp" ]] || ! jq -e '.query' >/dev/null 2>&1 <<<"$resp"; then
+        resp=$(curl_aux -fsS --max-time 7 -A "$UA_PASTE" \
+            "https://en.wikipedia.org/w/api.php?action=query&list=blocks|globalblocks&bkip=${ip}&bgip=${ip}&bgprop=target|reason|range&format=json" 2>/dev/null || true)
+    fi
+    if [[ -z "$resp" ]] || ! jq -e '.query' >/dev/null 2>&1 <<<"$resp"; then
+        write_media_res "$out" "bad" "" "" ""
+        return 0
+    fi
+    local blk_cnt=0 reason=""
+    IFS=$'\t' read -r blk_cnt reason < <(
+        jq -r '[
+            ((.query.blocks // [] | length) + (.query.globalblocks // [] | length)),
+            ((.query.globalblocks[0].reason // .query.blocks[0].reason // "") | gsub("[\r\n|\t]"; " "))
+        ] | @tsv' <<<"$resp" 2>/dev/null || echo "0"
+    )
+    if [[ "$blk_cnt" =~ ^[0-9]+$ ]] && ((blk_cnt > 0)); then
+        write_media_res "$out" "ro_edit" "" "" "${reason:0:64}"
+    else
+        write_media_res "$out" "pass" "" "" "unblocked"
     fi
 }
 
@@ -3463,15 +4172,24 @@ inspect_ip() {
     probe_ai_gemini "$stack" "$dir/a_gemini" &
     probe_ai_grok "$stack" "$dir/a_grok" &
     probe_ai_meta "$stack" "$dir/a_meta" &
+
+    probe_web_google_search "$stack" "$dir/w_google" &
+    probe_web_duckduckgo "$stack" "$dir/w_ddg" &
+    probe_web_cloudflare_edge "$stack" "$dir/w_cf" &
+    probe_web_wikipedia_block "$stack" "$ip" "$dir/w_wiki" &
     wait
 
-    # Determine primary Country Code for Smart Regional Unlock & PTR for SMTP/FCrDNS
-    local cc_primary=""
-    cc_primary=$(kv_get "$dir/ipforai" "cc")
-    [[ -z "$cc_primary" ]] && cc_primary=$(kv_get "$dir/ippure" "cc")
-    [[ -z "$cc_primary" ]] && cc_primary=$(kv_get "$dir/ipregistry" "cc")
-    [[ -z "$cc_primary" ]] && cc_primary=$(kv_get "$dir/ipinfo" "cc")
-    [[ -z "$cc_primary" ]] && cc_primary=$(kv_get "$dir/ipquery" "cc")
+    # Determine consensus Country Code for Smart Regional Unlock & PTR for SMTP/FCrDNS
+    local fb_cc="" cc_primary=""
+    fb_cc=$(kv_get "$dir/ipforai" "cc")
+    [[ -z "$fb_cc" ]] && fb_cc=$(kv_get "$dir/ippure" "cc")
+    cc_primary=$(resolve_consensus_geo_cc "$fb_cc" \
+        "$(kv_get "$dir/ipinfo" "cc")" \
+        "$(kv_get "$dir/ipregistry" "cc")" \
+        "$(kv_get "$dir/scamalytics" "cc")" \
+        "$(kv_get "$dir/ipwhois" "cc")" \
+        "$(kv_get "$dir/ipapicom" "cc")" \
+        "$(kv_get "$dir/ipquery" "cc")")
 
     local suite
     suite=$(resolve_region_suite "$cc_primary")
@@ -3557,15 +4275,6 @@ inspect_ip() {
         fi
     done
 
-    lat=$(kv_get "$dir/ipforai" "lat")
-    [[ -z "$lat" ]] && lat=$(kv_get "$dir/ippure" "lat")
-    lon=$(kv_get "$dir/ipforai" "lon")
-    [[ -z "$lon" ]] && lon=$(kv_get "$dir/ippure" "lon")
-    post=$(kv_get "$dir/ippure" "post")
-    [[ -z "$post" ]] && post=$(kv_get "$dir/ipforai" "post")
-    tz=$(kv_get "$dir/ipforai" "tz")
-    [[ -z "$tz" ]] && tz=$(kv_get "$dir/ippure" "tz")
-
     cc="$cc_primary"
     local rir_cc rdap_cc w_cc sub_reg_cc reg_disp=""
     rir_cc=$(kv_get "$dir/pfxhist" "rir_cc")
@@ -3580,24 +4289,42 @@ inspect_ip() {
     [[ -z "$reg_cc" ]] && reg_cc=$(kv_get "$dir/ipforai" "reg_cc")
     [[ -z "$reg_cc" ]] && reg_cc="$cc"
 
-    local region_disp city_disp
+    local region_disp="" city_disp="" geo_tuple=""
+    geo_tuple=$(
+        {
+            printf 'ipinfo|1.4|%s|%s|%s|%s|%s|%s|%s||\n' \
+                "$(kv_get "$dir/ipinfo" "cc")" "$(kv_get "$dir/ipinfo" "region")" "$(kv_get "$dir/ipinfo" "city")" \
+                "$(kv_get "$dir/ipinfo" "post")" "$(kv_get "$dir/ipinfo" "lat")" "$(kv_get "$dir/ipinfo" "lon")" "$(kv_get "$dir/ipinfo" "tz")"
+            printf 'ipregistry|1.3|%s|%s|%s|%s|%s|%s|%s||\n' \
+                "$(kv_get "$dir/ipregistry" "cc")" "$(kv_get "$dir/ipregistry" "region")" "$(kv_get "$dir/ipregistry" "city")" \
+                "$(kv_get "$dir/ipregistry" "post")" "$(kv_get "$dir/ipregistry" "lat")" "$(kv_get "$dir/ipregistry" "lon")" "$(kv_get "$dir/ipregistry" "tz")"
+            printf 'ippure|1.2|%s|%s|%s|%s|%s|%s|%s||\n' \
+                "$(kv_get "$dir/ippure" "cc")" "$(kv_get "$dir/ippure" "region")" "$(kv_get "$dir/ippure" "city")" \
+                "$(kv_get "$dir/ippure" "post")" "$(kv_get "$dir/ippure" "lat")" "$(kv_get "$dir/ippure" "lon")" "$(kv_get "$dir/ippure" "tz")"
+            printf 'ipapicom|1.1|%s|%s|%s|%s|%s|%s|%s||\n' \
+                "$(kv_get "$dir/ipapicom" "cc")" "$(kv_get "$dir/ipapicom" "region")" "$(kv_get "$dir/ipapicom" "city")" \
+                "$(kv_get "$dir/ipapicom" "post")" "$(kv_get "$dir/ipapicom" "lat")" "$(kv_get "$dir/ipapicom" "lon")" "$(kv_get "$dir/ipapicom" "tz")"
+            printf 'ipquery|1.0|%s|%s|%s|%s|%s|%s|%s||\n' \
+                "$(kv_get "$dir/ipquery" "cc")" "$(kv_get "$dir/ipquery" "region")" "$(kv_get "$dir/ipquery" "city")" \
+                "$(kv_get "$dir/ipquery" "post")" "$(kv_get "$dir/ipquery" "lat")" "$(kv_get "$dir/ipquery" "lon")" "$(kv_get "$dir/ipquery" "tz")"
+            printf 'ipwhois|1.0|%s|%s|%s|%s|%s|%s|%s||\n' \
+                "$(kv_get "$dir/ipwhois" "cc")" "$(kv_get "$dir/ipwhois" "region")" "$(kv_get "$dir/ipwhois" "city")" \
+                "$(kv_get "$dir/ipwhois" "post")" "$(kv_get "$dir/ipwhois" "lat")" "$(kv_get "$dir/ipwhois" "lon")" "$(kv_get "$dir/ipwhois" "tz")"
+            printf 'ipforai|1.0|%s|%s|%s|%s|%s|%s|%s|%s|%s\n' \
+                "$(kv_get "$dir/ipforai" "cc")" "$(kv_get "$dir/ipforai" "region_en")" "$(kv_get "$dir/ipforai" "city_en")" \
+                "$(kv_get "$dir/ipforai" "post")" "$(kv_get "$dir/ipforai" "lat")" "$(kv_get "$dir/ipforai" "lon")" "$(kv_get "$dir/ipforai" "tz")" \
+                "$(kv_get "$dir/ipforai" "region_zh")" "$(kv_get "$dir/ipforai" "city_zh")"
+        } | resolve_consensus_geo_tuple "$cc" "$ptr" "$(kv_get "$dir/pfxhist" "gf_tuple")" "$LANG_CODE"
+    )
+    IFS='|' read -r region_disp city_disp post lat lon tz <<<"$geo_tuple"
+
+    local ai_cc_chk
+    ai_cc_chk=$(kv_get "$dir/ipforai" "cc")
     if [[ "$LANG_CODE" == "cn" ]]; then
-        region_disp=$(kv_get "$dir/ipforai" "region_zh")
-        city_disp=$(kv_get "$dir/ipforai" "city_zh")
-        [[ -z "$region_disp" ]] && region_disp=$(kv_get "$dir/ipforai" "region_en")
-        [[ -z "$region_disp" ]] && region_disp=$(kv_get "$dir/ippure" "region")
-        if [[ -z "$(kv_get "$dir/ipforai" "region_zh")" && -z "$city_disp" ]]; then
-            city_disp=$(kv_get "$dir/ipforai" "city_en")
-            [[ -z "$city_disp" ]] && city_disp=$(kv_get "$dir/ippure" "city")
-        fi
-        country_name=$(kv_get "$dir/ipforai" "country_zh")
+        [[ "${ai_cc_chk^^}" == "${cc^^}" ]] && country_name=$(kv_get "$dir/ipforai" "country_zh")
         [[ -z "$country_name" && -n "$cc" ]] && country_name=$(iso2_to_display_name "$cc")
     else
-        region_disp=$(kv_get "$dir/ipforai" "region_en")
-        [[ -z "$region_disp" ]] && region_disp=$(kv_get "$dir/ippure" "region")
-        city_disp=$(kv_get "$dir/ipforai" "city_en")
-        [[ -z "$city_disp" ]] && city_disp=$(kv_get "$dir/ippure" "city")
-        country_name=$(kv_get "$dir/ipforai" "country_en")
+        [[ "${ai_cc_chk^^}" == "${cc^^}" ]] && country_name=$(kv_get "$dir/ipforai" "country_en")
         [[ -z "$country_name" && -n "$cc" ]] && country_name=$(iso2_to_display_name "$cc")
     fi
     [[ -n "$reg_cc" ]] && reg_name=$(iso2_to_display_name "$reg_cc")
@@ -4321,6 +5048,10 @@ inspect_ip() {
         render_media_matrix 1 "a_" \
             "chatgpt:ChatGPT" "claude:Claude" "gemini:Gemini" "grok:Grok" "meta:MetaAI"
 
+        printf "${Font_Cyan}${Font_B}%s${Font_Suffix}\n" "${L[s5_web]}"
+        render_media_matrix 0 "w_" \
+            "google:Google" "ddg:DuckGo" "cf:CF-WAF" "wiki:WikiEdit"
+
         if ((${#REG_KEYS[@]} > 0)); then
             printf "${Font_Cyan}${Font_B}%s%s]${Font_Suffix}\n" "${L[s5_reg_prefix]}" "$REG_SUITE_TITLE"
             local -a reg_pairs=()
@@ -4602,9 +5333,10 @@ inspect_ip() {
             printf "}"
         }
 
-        local g_json a_json r_json="{}"
+        local g_json a_json w_json r_json="{}"
         g_json=$(build_media_json "m_" "tiktok:TikTok" "disney:DisneyPlus" "netflix:Netflix" "youtube:YouTube" "amazon:AmazonPrimeVideo" "spotify:Spotify" "reddit:Reddit")
         a_json=$(build_media_json "a_" "chatgpt:ChatGPT" "claude:Claude" "gemini:Gemini" "grok:Grok" "meta:MetaAI")
+        w_json=$(build_media_json "w_" "google:GoogleSearch" "ddg:DuckDuckGo" "cf:CloudflareWAF" "wiki:WikipediaEdit")
         if ((${#REG_KEYS[@]} > 0)); then
             local -a r_pairs=() i
             for ((i = 0; i < ${#REG_KEYS[@]}; i++)); do
@@ -4653,6 +5385,7 @@ inspect_ip() {
             --arg mail_fcrdns "$([[ -f "$dir/mail_fcrdns" ]] && cut -d'|' -f1 <"$dir/mail_fcrdns" || echo "")" \
             --argjson global_media "$g_json" \
             --argjson ai_services "$a_json" \
+            --argjson web_access "$w_json" \
             --argjson regional_media "$r_json" \
             --argjson bl_total "$bl_t" \
             --argjson bl_clean "$bl_c" \
@@ -4684,6 +5417,7 @@ inspect_ip() {
                 unlock: {
                     global: $global_media,
                     ai: $ai_services,
+                    webAccess: $web_access,
                     regionalSuite: (if $reg_suite=="NONE" then null else $reg_suite end),
                     regional: (if $reg_suite=="NONE" then null else $regional_media end)
                 },
@@ -4720,6 +5454,7 @@ inspect_ip() {
         if [[ "$LANG_CODE" == "en" ]]; then
             case "$st" in
                 yes)     tag="✅ Yes" ;;
+                pass)    tag="✅ Clean" ;;
                 no)      tag="❌ Blocked" ;;
                 cn)      tag="❌ China" ;;
                 noprem)  tag="❌ NoPrem" ;;
@@ -4728,12 +5463,14 @@ inspect_ip() {
                 app)     tag="⚠️ AppOnly" ;;
                 idc)     tag="⚠️ IDC" ;;
                 captcha) tag="⚠️ CAPTCHA" ;;
+                ro_edit) tag="⚠️ EditBlocked" ;;
                 noipv6)  tag="➖ NoIPv6" ;;
                 *)       tag="❌ Failed" ;;
             esac
         else
             case "$st" in
                 yes)     tag="✅ 解锁" ;;
+                pass)    tag="✅ 直通" ;;
                 no)      tag="❌ 屏蔽" ;;
                 cn)      tag="❌ 送中" ;;
                 noprem)  tag="❌ 禁会员" ;;
@@ -4742,6 +5479,7 @@ inspect_ip() {
                 app)     tag="⚠️ 仅APP" ;;
                 idc)     tag="⚠️ 机房受限" ;;
                 captcha) tag="⚠️ 需验证" ;;
+                ro_edit) tag="⚠️ 禁编辑" ;;
                 noipv6)  tag="➖ 无IPv6" ;;
                 *)       tag="❌ 失败" ;;
             esac
@@ -4852,6 +5590,20 @@ inspect_ip() {
             printf "| **AI 服务** | %s |\n" "$row_parts"
         else
             printf "| **AI Services** | %s |\n" "$row_parts"
+        fi
+
+        local -a w_items=("google:Google" "ddg:DuckDuckGo" "cf:CF-WAF" "wiki:WikiEdit")
+        row_parts=""
+        for it in "${w_items[@]}"; do
+            fk="${it%%:*}"; lbl="${it#*:}"; st="bad"; reg=""; mth=""
+            [[ -f "$dir/w_${fk}" ]] && IFS='|' read -r st reg mth _ <"$dir/w_${fk}"
+            [[ -n "$row_parts" ]] && row_parts+=" · "
+            row_parts+="**${lbl}**: $(_md_unlock_status "$st" "$reg" "$mth")"
+        done
+        if ((cn)); then
+            printf "| **搜索与站点风控** | %s |\n" "$row_parts"
+        else
+            printf "| **Search & Web Access** | %s |\n" "$row_parts"
         fi
 
         if ((${#REG_KEYS[@]} > 0)); then

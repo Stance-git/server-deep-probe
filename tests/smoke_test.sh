@@ -221,14 +221,14 @@ for lc in cn en; do
             "$(pad_cols_right "IPv4 8T" 8)" \
             "$(pad_cols_left "9.42 Gbps" 12)" \
             "$(pad_cols_left "9.38 Gbps" 12)" \
-            "$(pad_cols_left "7ms" 8)" \
+            "$(pad_cols_left "$(fmt_lat_ms 0.24)" 8)" \
             "$(pad_cols_left "0" 9)"
         printf "%s%s%s%s%s%s\n" \
             "$(pad_cols_right "法国 · 巴黎 100G" 23)" \
             "$(pad_cols_right "IPv6 8T" 8)" \
             "$(pad_cols_left "8.91 Gbps" 12)" \
             "$(pad_cols_left "9.12 Gbps" 12)" \
-            "$(pad_cols_left "4ms" 8)" \
+            "$(pad_cols_left "$(fmt_lat_ms 4.2)" 8)" \
             "$(pad_cols_left "12" 9)"
     )
     while IFS= read -r ln; do
@@ -305,6 +305,32 @@ rtt_mock=$(
 )
 [[ "$rtt_mock" == "6.5" ]] || { echo "FAIL: probe_tcp_port_ms DNS subtraction / IFS safety=$rtt_mock"; exit 1; }
 
+# Verify sub-millisecond (0.xx ms) latency preservation & formatting (never rounds 0.xx ms to 0ms)
+rtt_subms=$(
+    curl_q() { printf "0.001000 0.001242"; return 1; }
+    probe_tcp_port_ms "example.com" 5201 4
+)
+[[ "$rtt_subms" == "0.24" ]] || { echo "FAIL: probe_tcp_port_ms 0.24ms=$rtt_subms"; exit 1; }
+rtt_ultrafast=$(
+    curl_q() { printf "0.000010 0.000042"; return 1; }
+    probe_tcp_port_ms "127.0.0.1" 5201 4
+)
+[[ "$rtt_ultrafast" == "0.03" ]] || { echo "FAIL: probe_tcp_port_ms <50us=$rtt_ultrafast"; exit 1; }
+[[ "$(fmt_lat_ms "0.004")" == "0.01ms" ]] || { echo "FAIL: fmt_lat_ms 0.004=$(fmt_lat_ms "0.004")"; exit 1; }
+[[ "$(fmt_lat_ms "0.04")" == "0.04ms" ]]  || { echo "FAIL: fmt_lat_ms 0.04=$(fmt_lat_ms "0.04")"; exit 1; }
+[[ "$(fmt_lat_ms "0.24")" == "0.24ms" ]]  || { echo "FAIL: fmt_lat_ms 0.24=$(fmt_lat_ms "0.24")"; exit 1; }
+[[ "$(fmt_lat_ms "0.49")" == "0.49ms" ]]  || { echo "FAIL: fmt_lat_ms 0.49=$(fmt_lat_ms "0.49")"; exit 1; }
+[[ "$(fmt_lat_ms "0.996")" == "1.0ms" ]]  || { echo "FAIL: fmt_lat_ms 0.996=$(fmt_lat_ms "0.996")"; exit 1; }
+[[ "$(fmt_lat_ms "4.26")" == "4.3ms" ]]   || { echo "FAIL: fmt_lat_ms 4.26=$(fmt_lat_ms "4.26")"; exit 1; }
+[[ "$(fmt_lat_ms "9.96")" == "10ms" ]]    || { echo "FAIL: fmt_lat_ms 9.96=$(fmt_lat_ms "9.96")"; exit 1; }
+[[ "$(fmt_lat_ms "138.6")" == "139ms" ]]  || { echo "FAIL: fmt_lat_ms 138.6=$(fmt_lat_ms "138.6")"; exit 1; }
+[[ "$(fmt_lat_ms "4e-02")" == "0.04ms" ]] || { echo "FAIL: fmt_lat_ms sci=$(fmt_lat_ms "4e-02")"; exit 1; }
+[[ "$(fmt_lat_ms "-")" == "-" ]]          || { echo "FAIL: fmt_lat_ms dash=$(fmt_lat_ms "-")"; exit 1; }
+[[ "$(fmt_ms_val "000000.24")" == "0.24" ]] || { echo "FAIL: fmt_ms_val 000000.24=$(fmt_ms_val "000000.24")"; exit 1; }
+subms_tr="1|10.0.0.1||0.35|4809|CN||上海|中国电信CN2|Chinatelecom"
+IFS="|" read -r _ _ tr_sub_ms _ <<<"$(classify_cn_return_route CT <<<"$subms_tr")"
+[[ "$tr_sub_ms" == "0.35ms" ]] || { echo "FAIL: classify_cn_return_route sub-ms=$tr_sub_ms"; exit 1; }
+
 # Verify pure RIR + BGP Anycast Native/Broadcast IP resolver (zero third-party IPPure/IPForAI reliance)
 sample_anycast_cidrs="1.1.1.0/24
 8.8.8.0/24
@@ -323,6 +349,45 @@ sample_anycast_cidrs="1.1.1.0/24
 [[ "$(resolve_is_native_ip "FR" "FR" "FR" "ASSIGNED ANYCAST" "0")" == "0" ]]         || { echo "FAIL: RIR ANYCAST must be broadcast"; exit 1; }
 [[ "$(resolve_is_native_ip "HK" "US" "US" "ALLOCATED PA" "0")" == "0" ]]             || { echo "FAIL: cross-country BGP broadcast"; exit 1; }
 [[ "$(resolve_is_native_ip "JP" "HK" "SG" "ALLOCATED PA" "0")" == "0" ]]             || { echo "FAIL: subnet country mismatch"; exit 1; }
+
+# Verify 7-DB Atomic City/Region/Postal/Coords/Timezone Consensus (no Seattle + 64106 Kansas City stitching!)
+kc_candidates="ipinfo|1.4|US|Missouri|Kansas City|64106|39.0997|-94.5786|America/Chicago||
+ipregistry|1.3|US|Missouri|Kansas City|64106|39.0997|-94.5786|America/Chicago||
+ippure|1.2|US|Missouri|Kansas City|64106|39.0997|-94.5786|America/Chicago||
+ipforai|1.0|US|Washington|Seattle|98101|47.6061|-122.333|America/Los_Angeles|华盛顿州|西雅图"
+kc_cn=$(resolve_consensus_geo_tuple "US" "" "" "cn" <<<"$kc_candidates")
+[[ "$kc_cn" == "密苏里州|堪萨斯城|64106|39.0997|-94.5786|America/Chicago" ]] || { echo "FAIL: Kansas City CN consensus=$kc_cn"; exit 1; }
+kc_en=$(resolve_consensus_geo_tuple "US" "" "" "en" <<<"$kc_candidates")
+[[ "$kc_en" == "Missouri|Kansas City|64106|39.0997|-94.5786|America/Chicago" ]] || { echo "FAIL: Kansas City EN consensus=$kc_en"; exit 1; }
+
+# Verify RFC 8805 Geofeed longest-prefix matcher & tie-break
+sample_gf="# RFC 8805 Geofeed
+65.110.0.0/16,US,US-WA,Seattle,98101
+65.110.45.0/24,US,US-MO,Kansas City,64106"
+[[ "$(resolve_rfc8805_geofeed_entry "65.110.45.10" <<<"$sample_gf")" == "US|MO|Kansas City|64106" ]] || { echo "FAIL: RFC 8805 Geofeed LPM"; exit 1; }
+tie_cands="ipforai|1.0|US|Washington|Seattle|98101|47.6061|-122.333|America/Los_Angeles|华盛顿州|西雅图
+ippure|1.0|US|Missouri|Kansas City|64106|39.0997|-94.5786|America/Chicago||"
+tie_ptr=$(resolve_consensus_geo_tuple "US" "vm-mci-01.advinservers.com" "" "cn" <<<"$tie_cands")
+[[ "$tie_ptr" == "密苏里州|堪萨斯城|64106|39.0997|-94.5786|America/Chicago" ]] || { echo "FAIL: PTR MCI tiebreak=$tie_ptr"; exit 1; }
+
+# Verify Virtual Disk vs Physical HDD/SSD/NVMe classification (rotational=1 virtual SCSI must NOT be HDD!)
+[[ "$(classify_disk_media_type "sda" "1" "QEMU HARDDISK" "/sys/devices/pci0000:00/0000:00:05.0/virtio2/host0/target0:0:0/0:0:0:0")" == "VirtIO-SCSI" ]] || { echo "FAIL: VirtIO-SCSI sda"; exit 1; }
+[[ "$(classify_disk_media_type "sda" "1" "QEMU HARDDISK" "/sys/devices/pci0000:00/0000:00:1f.2/ata1/host0")" == "vDisk" ]] || { echo "FAIL: QEMU ATA vDisk"; exit 1; }
+[[ "$(classify_disk_media_type "sda" "1" "VMware Virtual S" "/sys/devices/pci0000:00/0000:00:15.0/0000:03:00.0/host0")" == "vDisk" ]] || { echo "FAIL: VMware vDisk"; exit 1; }
+[[ "$(classify_disk_media_type "sda" "1" "Msft Virtual Disk" "/sys/devices/LNXSYSTM:00/vmbus/hv_storvsc")" == "vDisk" ]] || { echo "FAIL: Hyper-V vDisk"; exit 1; }
+[[ "$(classify_disk_media_type "sda" "1" "VBOX HARDDISK" "")" == "vDisk" ]] || { echo "FAIL: VBox vDisk"; exit 1; }
+[[ "$(classify_disk_media_type "sda" "1" "Google PersistentDisk" "")" == "vDisk" ]] || { echo "FAIL: GCP vDisk"; exit 1; }
+[[ "$(classify_disk_media_type "vda" "1" "" "")" == "VirtIO" ]] || { echo "FAIL: vda VirtIO"; exit 1; }
+[[ "$(classify_disk_media_type "sda" "1" "ST16000NM000J-2TW103" "/sys/devices/pci0000:00/ata1/host0")" == "HDD" ]] || { echo "FAIL: physical Seagate HDD"; exit 1; }
+[[ "$(classify_disk_media_type "nvme0n1" "0" "SAMSUNG MZQL21T9HCJR" "")" == "NVMe" ]] || { echo "FAIL: physical NVMe"; exit 1; }
+
+# Verify Adaptive Up-to-8GiB FIO Sizing & Double HDD / Stone-Disk Circuit Breaker
+[[ "$(compute_adaptive_fio_size_mb 15728640 0 1800 4194304 1)" == "8192" ]] || { echo "FAIL: 15GiB free fast NVMe -> 8192MiB"; exit 1; }
+[[ "$(compute_adaptive_fio_size_mb 9437184  0 1800 4194304 1)" == "4096" ]] || { echo "FAIL: 9GiB free fast NVMe -> 4096MiB"; exit 1; }
+[[ "$(compute_adaptive_fio_size_mb 31457280 1 180  8388608 1)" == "512"  ]] || { echo "FAIL: physical HDD cap -> 512MiB"; exit 1; }
+[[ "$(compute_adaptive_fio_size_mb 31457280 0 45   4194304 1)" == "256"  ]] || { echo "FAIL: hidden stone-disk mother -> 256MiB"; exit 1; }
+[[ "$(compute_adaptive_fio_size_mb 31457280 0 220  4194304 1)" == "2048" ]] || { echo "FAIL: mid-speed SATA/cloud SSD -> 2048MiB"; exit 1; }
+[[ "$(fmt_fio_size_mb 8192)" == "8.0GiB" && "$(fmt_fio_size_mb 512)" == "512MiB" ]] || { echo "FAIL: fmt_fio_size_mb"; exit 1; }
 
 cleanup_all
 [[ ! -e "$WORK_ROOT" ]] || { echo "FAIL: cleanup_all left WORK_ROOT behind"; exit 1; }

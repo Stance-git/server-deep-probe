@@ -3,7 +3,7 @@
 #           NextTrace 9-Route Return Path Analysis & Global Throughput Benchmark
 # ==============================================================================
 
-NET_MOD_VERSION="v2026.12.24"
+NET_MOD_VERSION="v2026.12.25"
 
 # Format Mbps nicely (e.g. 845 Mbps, 9.42 Gbps, or -)
 fmt_mbps() {
@@ -15,6 +15,33 @@ fmt_mbps() {
         else if (v >= 1000) printf "%.2f Gbps", v / 1000.0
         else if (v >= 100) printf "%.0f Mbps", v
         else printf "%.1f Mbps", v
+    }'
+}
+
+# Normalize positive millisecond value preserving sub-millisecond 0.xx precision
+# (<1ms -> 2 decimals e.g. 0.24, >=1ms -> 1 decimal e.g. 6.5; invalid/<=0 -> empty)
+fmt_ms_val() {
+    local ms="${1:-}"
+    LC_ALL=C awk -v m="$ms" 'BEGIN {
+        if (m == "" || m == "-" || m !~ /^[0-9]+(\.[0-9]+)?([eE][-+]?[0-9]+)?$/ || m + 0 <= 0) exit
+        v = m + 0
+        if (v < 0.01) v = 0.01
+        if (v < 0.995) printf "%.2f", v
+        else printf "%.1f", v
+    }'
+}
+
+# Format millisecond latency token with "ms" suffix (never rounds 0.xx ms down to 0ms)
+# (<1ms -> 0.xxms, 1..9.9ms -> x.xms, >=10ms -> xxms; invalid/<=0 -> -)
+fmt_lat_ms() {
+    local ms="${1:-}"
+    LC_ALL=C awk -v m="$ms" 'BEGIN {
+        if (m == "" || m == "-" || m !~ /^[0-9]+(\.[0-9]+)?([eE][-+]?[0-9]+)?$/ || m + 0 <= 0) { printf "-"; exit }
+        v = m + 0
+        if (v < 0.01) v = 0.01
+        if (v < 0.995) printf "%.2fms", v
+        else if (v < 9.95) printf "%.1fms", v
+        else printf "%.0fms", v
     }'
 }
 
@@ -43,15 +70,21 @@ probe_tcp_latency_stack() {
     local url_target="http://${target_host}:${tcp_port}"
     [[ "$target_host" == *:* && "$target_host" != \[* ]] && url_target="http://[${target_host}]:${tcp_port}"
 
-    local ok=0 sum_ms="0" i t_conn rc
+    local ok=0 sum_ms="0" i t_out t_dns t_conn rc
     for ((i = 1; i <= count; i++)); do
-        rc=0
-        t_conn=$(LC_ALL=C curl_q ${USE_NIC:+--interface "$USE_NIC"} -"${stack}" --no-keepalive \
+        rc=0; t_dns="0"; t_conn="0"
+        t_out=$(LC_ALL=C curl_q ${USE_NIC:+--interface "$USE_NIC"} -"${stack}" --no-keepalive \
             -H "Connection: close" -o /dev/null -s \
-            --connect-timeout 1.0 --max-time 1.3 -w '%{time_connect}' "$url_target" 2>/dev/null) || rc=$?
-        if [[ "$rc" -ne 6 && "$rc" -ne 7 ]] && awk -v c="${t_conn:-0}" 'BEGIN { exit !(c + 0 > 0.00005) }'; then
+            --connect-timeout 1.0 --max-time 1.3 -w '%{time_namelookup} %{time_connect}' "$url_target" 2>/dev/null) || rc=$?
+        IFS=' ' read -r t_dns t_conn <<<"$t_out"
+        if [[ "$rc" -ne 6 && "$rc" -ne 7 ]] && \
+           LC_ALL=C awk -v d="${t_dns:-0}" -v c="${t_conn:-0}" 'BEGIN { exit !(c + 0 > 0.000001 && (c - d) >= -0.001) }'; then
             ((ok++))
-            sum_ms=$(awk -v s="$sum_ms" -v c="$t_conn" 'BEGIN { printf "%.3f", s + c * 1000.0 }')
+            sum_ms=$(LC_ALL=C awk -v s="$sum_ms" -v d="${t_dns:-0}" -v c="${t_conn:-0}" 'BEGIN {
+                rtt = (c - d) * 1000.0
+                if (rtt < 0.01) rtt = 0.01
+                printf "%.4f", s + rtt
+            }')
         elif ((i == 3 && ok == 0)); then
             # Fast abort if first 3 consecutive probes all fail/timeout on an unreachable stack/port
             break
@@ -60,7 +93,12 @@ probe_tcp_latency_stack() {
 
     if ((ok > 0)); then
         local avg_tcp loss_tcp
-        avg_tcp=$(awk -v s="$sum_ms" -v n="$ok" 'BEGIN { printf "%.1f", s / n }')
+        avg_tcp=$(LC_ALL=C awk -v s="$sum_ms" -v n="$ok" 'BEGIN {
+            v = s / n
+            if (v < 0.01) v = 0.01
+            if (v < 0.995) printf "%.2f", v
+            else printf "%.1f", v
+        }')
         loss_tcp=$(((count - ok) * 100 / count))
         printf '%s|%s\n' "$avg_tcp" "$loss_tcp"
         return 0
@@ -95,7 +133,17 @@ probe_host_latency() {
         [[ -n "$USE_NIC" ]] && p_args+=(-I "$USE_NIC")
         p_out=$(LC_ALL=C ping "${p_args[@]}" "$ip_target" 2>/dev/null || true)
         loss=$(awk -F',' '/packet loss/ {for(i=1;i<=NF;i++) if($i ~ /loss/){gsub(/[^0-9.]/,"",$i); print int($i+0.5); exit}}' <<<"$p_out")
-        avg=$(awk -F'/' '/^(rtt|round-trip)/ {printf "%.1f", $5; exit}' <<<"$p_out")
+        avg=$(LC_ALL=C awk '/^(rtt|round-trip).*=/ {
+            sub(/^.*=[ \t]*/, "", $0)
+            split($0, f, "/")
+            if (f[2] ~ /^[0-9]+(\.[0-9]+)?$/) {
+                v = f[2] + 0
+                if (v < 0.01) v = 0.01
+                if (v < 0.995) printf "%.2f", v
+                else printf "%.1f", v
+            }
+            exit
+        }' <<<"$p_out")
         if [[ -n "$avg" && "${loss:-100}" != "100" ]]; then
             printf '%s|%s\n' "$avg" "${loss:-0}"
             return 0
@@ -115,11 +163,12 @@ probe_tcp_port_ms() {
         --connect-timeout 1.4 --max-time 1.7 -w '%{time_namelookup} %{time_connect}' "http://${url_h}:${port}" 2>/dev/null) || http_rc=$?
     IFS=' ' read -r t_dns t_conn <<<"$t_out"
     if [[ "$http_rc" -ne 6 && "$http_rc" -ne 7 ]] && \
-       awk -v d="${t_dns:-0}" -v c="${t_conn:-0}" 'BEGIN { exit !(c + 0 > 0.00005 && (c - d) >= -0.001) }'; then
-        awk -v d="${t_dns:-0}" -v c="${t_conn:-0}" 'BEGIN {
+       LC_ALL=C awk -v d="${t_dns:-0}" -v c="${t_conn:-0}" 'BEGIN { exit !(c + 0 > 0.000001 && (c - d) >= -0.001) }'; then
+        LC_ALL=C awk -v d="${t_dns:-0}" -v c="${t_conn:-0}" 'BEGIN {
             rtt = (c - d) * 1000.0
-            if (rtt < 0.1) rtt = 0.1
-            printf "%.1f", rtt
+            if (rtt < 0.01) rtt = 0.01
+            if (rtt < 0.995) printf "%.2f", rtt
+            else printf "%.1f", rtt
         }'
         return 0
     fi
@@ -196,7 +245,13 @@ classify_cn_return_route() {
         sub(/^AS/, "", asn)
         lbl = $9 " " $10
         llbl = tolower(lbl)
-        if (ms ~ /^[0-9]+(\.[0-9]+)?$/ && ms + 0 > 0) last_ms = sprintf("%.0fms", ms + 0)
+        if (ms ~ /^[0-9]+(\.[0-9]+)?$/ && ms + 0 > 0) {
+            v_ms = ms + 0
+            if (v_ms < 0.01) v_ms = 0.01
+            if (v_ms < 0.995) last_ms = sprintf("%.2fms", v_ms)
+            else if (v_ms < 9.95) last_ms = sprintf("%.1fms", v_ms)
+            else last_ms = sprintf("%.0fms", v_ms)
+        }
 
         if (ip ~ /^59\.43\./) { has_5943 = 1; if (hop < first_5943) first_5943 = hop }
         else if (ip ~ /^202\.97\./) { has_20297 = 1; if (hop < first_20297) first_20297 = hop }
@@ -383,7 +438,7 @@ run_iperf3_single_endpoint() {
     local span=$((port_hi - port_lo + 1))
     ((span < 1)) && span=1
 
-    local up_mbps="" down_mbps="" up_retr=0 bytes_up=0 bytes_dn=0
+    local up_mbps="" down_mbps="" up_retr=0 bytes_up=0 bytes_dn=0 send_min_rtt_us=0
     local attempt port j_out ok_send=0 ok_recv=0 base_off=$((RANDOM % span))
     local max_tries=5
     ((span < max_tries)) && max_tries="$span"
@@ -400,11 +455,12 @@ run_iperf3_single_endpoint() {
         [[ -n "$bind_ip" ]] && ip_args+=(-B "$bind_ip")
         j_out=$(timeout $((dur + 8)) "$iperf_bin" "${ip_args[@]}" 2>/dev/null || true)
         if [[ -n "$j_out" && "$j_out" != *"\"error\""* && "$j_out" == *"\"end\""* ]]; then
-            IFS=$'\t' read -r up_mbps up_retr bytes_up < <(
+            IFS=$'\t' read -r up_mbps up_retr bytes_up send_min_rtt_us < <(
                 jq -r '[
                     ((.end.sum_received.bits_per_second // .end.sum_sent.bits_per_second // 0) / 1000000.0),
                     (.end.sum_sent.retransmits // 0),
-                    (.end.sum_sent.bytes // 0)
+                    (.end.sum_sent.bytes // 0),
+                    (([.end.streams[]?.sender.min_rtt // empty | numbers | select(. > 0 and . < 5000000)] | min) // 0)
                 ] | @tsv' <<<"$j_out" 2>/dev/null
             )
             if awk -v v="${up_mbps:-0}" 'BEGIN { exit !(v + 0 > 0.1) }'; then
@@ -438,9 +494,23 @@ run_iperf3_single_endpoint() {
     done
 
     [[ $ok_send -eq 0 && $ok_recv -eq 0 ]] && return 1
+    if [[ $ok_send -eq 1 ]] && [[ "${send_min_rtt_us:-0}" =~ ^[0-9]+(\.[0-9]+)?$ ]] && \
+       LC_ALL=C awk -v u="${send_min_rtt_us:-0}" 'BEGIN { exit !(u + 0 > 0) }'; then
+        ping_ms=$(LC_ALL=C awk -v p="${ping_ms:-}" -v u="$send_min_rtt_us" 'BEGIN {
+            km = (u + 0) / 1000.0
+            if (p != "" && p != "-" && p + 0 > 0 && p + 0 < km) v = p + 0
+            else v = km
+            if (v < 0.01) v = 0.01
+            if (v < 0.995) printf "%.2f", v
+            else printf "%.1f", v
+        }')
+    else
+        ping_ms=$(fmt_ms_val "${ping_ms:-}")
+    fi
+    [[ -z "$ping_ms" ]] && ping_ms="-"
     local tot_b
     tot_b=$(awk -v a="${bytes_up:-0}" -v b="${bytes_dn:-0}" 'BEGIN { printf "%.0f", a + b }')
-    printf '%s|%s|%s|%s|%s\n' "${up_mbps:-0}" "${down_mbps:-0}" "${ping_ms:--}" "${up_retr:-0}" "$tot_b"
+    printf '%s|%s|%s|%s|%s\n' "${up_mbps:-0}" "${down_mbps:-0}" "$ping_ms" "${up_retr:-0}" "$tot_b"
     return 0
 }
 
@@ -793,6 +863,12 @@ def probe_dns(fam, targets, bind_ip):
                 except Exception: pass
     return False, 0.0
 
+def fmt_ms(ok, val):
+    if not ok or val <= 0:
+        return "0.0"
+    v = max(val, 0.01)
+    return f"{v:.2f}" if v < 0.995 else f"{v:.1f}"
+
 out = {}
 nat_code = "na"
 stun4_ok, stun4_ms = 0, 0.0
@@ -868,11 +944,11 @@ if do_v4:
     q4_ok, q4_ms = probe_quic(socket.AF_INET, ["1.1.1.1", "8.8.8.8"], bind4)
     d4_ok, d4_ms = probe_dns(socket.AF_INET, ["1.1.1.1", "8.8.8.8"], bind4)
     out["quic_v4_ok"] = 1 if q4_ok else 0
-    out["quic_v4_ms"] = f"{q4_ms:.1f}"
+    out["quic_v4_ms"] = fmt_ms(q4_ok, q4_ms)
     out["dns_v4_ok"] = 1 if d4_ok else 0
-    out["dns_v4_ms"] = f"{d4_ms:.1f}"
+    out["dns_v4_ms"] = fmt_ms(d4_ok, d4_ms)
     out["stun_v4_ok"] = stun4_ok
-    out["stun_v4_ms"] = f"{stun4_ms:.1f}"
+    out["stun_v4_ms"] = fmt_ms(bool(stun4_ok), stun4_ms)
 
 if do_v6:
     stun6_ok, stun6_ms = 0, 0.0
@@ -902,11 +978,11 @@ if do_v6:
     q6_ok, q6_ms = probe_quic(socket.AF_INET6, ["2606:4700:4700::1111", "2001:4860:4860::8888"], bind6)
     d6_ok, d6_ms = probe_dns(socket.AF_INET6, ["2606:4700:4700::1111", "2001:4860:4860::8888"], bind6)
     out["quic_v6_ok"] = 1 if q6_ok else 0
-    out["quic_v6_ms"] = f"{q6_ms:.1f}"
+    out["quic_v6_ms"] = fmt_ms(q6_ok, q6_ms)
     out["dns_v6_ok"] = 1 if d6_ok else 0
-    out["dns_v6_ms"] = f"{d6_ms:.1f}"
+    out["dns_v6_ms"] = fmt_ms(d6_ok, d6_ms)
     out["stun_v6_ok"] = stun6_ok
-    out["stun_v6_ms"] = f"{stun6_ms:.1f}"
+    out["stun_v6_ms"] = fmt_ms(bool(stun6_ok), stun6_ms)
 
 out["nat_code"] = nat_code
 for k, v in out.items():
@@ -1221,12 +1297,19 @@ run_module_network() {
             local fam="$1" key="$2" cn_n="$3" en_n="$4" shuf_eps="$5" out_f="$6"
             local -a eps_arr=()
             IFS=';' read -r -a eps_arr <<<"$shuf_eps"
-            local ep eh elo ehi rtt="" ok_ep="" rest_eps=""
+            local ep eh elo ehi emid rtt="" ok_ep="" rest_eps=""
             for ep in "${eps_arr[@]}"; do
                 [[ -z "$ep" ]] && continue
                 if [[ -z "$ok_ep" ]]; then
                     IFS=':' read -r eh elo ehi _ <<<"$ep"
-                    rtt=$(probe_tcp_port_ms "$eh" "$elo" "$fam" || probe_tcp_port_ms "$eh" "${ehi:-$elo}" "$fam" || true)
+                    rtt=$(probe_tcp_port_ms "$eh" "$elo" "$fam" || true)
+                    if [[ -z "$rtt" && -n "$ehi" && "$ehi" != "$elo" ]]; then
+                        if [[ "$elo" =~ ^[0-9]+$ && "$ehi" =~ ^[0-9]+$ ]] && ((ehi > elo + 1)); then
+                            emid=$(((elo + ehi) / 2))
+                            rtt=$(probe_tcp_port_ms "$eh" "$emid" "$fam" || true)
+                        fi
+                        [[ -z "$rtt" ]] && rtt=$(probe_tcp_port_ms "$eh" "$ehi" "$fam" || true)
+                    fi
                     if [[ -n "$rtt" ]]; then
                         ok_ep="$ep"
                     else
@@ -1238,7 +1321,7 @@ run_module_network() {
             done
             if [[ -n "$rtt" && -n "$ok_ep" ]]; then
                 local ordered="${ok_ep}${rest_eps:+;$rest_eps}"
-                printf '%08.1f|%s|%s|%s|%s\n' "$rtt" "$key" "$cn_n" "$en_n" "$ordered" >"$out_f"
+                LC_ALL=C printf '%09.2f|%s|%s|%s|%s\n' "$rtt" "$key" "$cn_n" "$en_n" "$ordered" >"$out_f"
             fi
         }
 
@@ -1261,7 +1344,7 @@ run_module_network() {
             local r_raw_rtt r_rtt r_key r_cn r_en r_eps pk_res pk_rate=""
             while IFS='|' read -r r_raw_rtt r_key r_cn r_en r_eps; do
                 [[ -z "$r_eps" ]] && continue
-                r_rtt=$(awk -v r="${r_raw_rtt:-0}" 'BEGIN { if (r + 0 > 0) printf "%.1f", r + 0 }')
+                r_rtt=$(fmt_ms_val "${r_raw_rtt:-}")
                 pk_res=$(run_iperf3_endpoints_chain "$iperf_bin" "$r_eps" 8 4 4 "$r_rtt" || true)
                 if [[ -n "$pk_res" ]]; then
                     IFS='|' read -r peak4_up peak4_dn peak4_ms peak4_retr _ pk_rate <<<"$pk_res"
@@ -1283,6 +1366,8 @@ run_module_network() {
                         ((.latency // 0) / 1000000.0)
                     ] | @tsv' <<<"$pk_j" 2>/dev/null
                 )
+                peak4_ms=$(fmt_ms_val "$peak4_ms")
+                [[ -z "$peak4_ms" ]] && peak4_ms="-"
                 peak4_retr="-"
             fi
         fi
@@ -1292,7 +1377,7 @@ run_module_network() {
             local r_raw_rtt r_rtt r_key r_cn r_en r_eps pk_res pk_rate=""
             while IFS='|' read -r r_raw_rtt r_key r_cn r_en r_eps; do
                 [[ -z "$r_eps" ]] && continue
-                r_rtt=$(awk -v r="${r_raw_rtt:-0}" 'BEGIN { if (r + 0 > 0) printf "%.1f", r + 0 }')
+                r_rtt=$(fmt_ms_val "${r_raw_rtt:-}")
                 pk_res=$(run_iperf3_endpoints_chain "$iperf_bin" "$r_eps" 8 4 6 "$r_rtt" || true)
                 if [[ -n "$pk_res" ]]; then
                     IFS='|' read -r peak6_up peak6_dn peak6_ms peak6_retr _ pk_rate <<<"$pk_res"
@@ -1359,7 +1444,7 @@ run_module_network() {
                 line_m=$(awk -F'|' -v k="$tk" '$2 == k {print; exit}' "$ranked_st")
                 [[ -z "$line_m" ]] && continue
                 IFS='|' read -r r_raw_rtt _ r_cn r_en r_eps <<<"$line_m"
-                r_rtt=$(awk -v r="${r_raw_rtt:-0}" 'BEGIN { if (r + 0 > 0) printf "%.1f", r + 0 }')
+                r_rtt=$(fmt_ms_val "${r_raw_rtt:-}")
                 st_res=$(run_iperf3_endpoints_chain "$iperf_bin" "$r_eps" 1 3 "$sp_fam" "$r_rtt" || true)
                 if [[ -n "$st_res" ]]; then
                     local s_up s_dn s_ms s_rt _ s_rate="" s_loc=""
@@ -1427,19 +1512,34 @@ run_module_network() {
 
     # ---------------- Render 72-Col ANSI Network Card ----------------
     _fmt_lat_token() {
-        local ms="$1" loss="$2"
+        local ms="$1" loss="$2" lbl_w="${3:-12}"
         if [[ -z "$ms" || "$loss" == "100" ]]; then
             printf "${Font_Red}Timeout${Font_Suffix}"
             return
         fi
         local col="$Font_Green"
-        awk -v m="$ms" 'BEGIN { exit !(m + 0 >= 80 && m + 0 < 180) }' && col="$Font_Yellow"
-        awk -v m="$ms" 'BEGIN { exit !(m + 0 >= 180) }' && col="$Font_Cyan"
+        LC_ALL=C awk -v m="$ms" 'BEGIN { exit !(m + 0 >= 80 && m + 0 < 180) }' && col="$Font_Yellow"
+        LC_ALL=C awk -v m="$ms" 'BEGIN { exit !(m + 0 >= 180) }' && col="$Font_Cyan"
         ((loss > 0)) 2>/dev/null && col="$Font_Red"
+        local ms_txt
+        ms_txt=$(fmt_lat_ms "$ms")
         if ((loss > 0)) 2>/dev/null; then
-            printf "${col}%.0fms(%d%%)${Font_Suffix}" "$ms" "$loss"
+            local tok_plain="${ms_txt}(${loss}%)"
+            if ((lbl_w + 1 + ${#tok_plain} > 23)); then
+                ms_txt=$(LC_ALL=C awk -v m="$ms" -v lw="$lbl_w" -v ls="$loss" 'BEGIN {
+                    v = m + 0
+                    if (v < 0.995) {
+                        if (lw >= 14 && ls + 0 >= 10) printf "<1ms"
+                        else if (v < 0.05) printf "<0.1ms"
+                        else printf "%.1fms", v
+                    } else {
+                        printf "%.0fms", v
+                    }
+                }')
+            fi
+            printf "${col}%s(%d%%)${Font_Suffix}" "$ms_txt" "$loss"
         else
-            printf "${col}%.0fms${Font_Suffix}" "$ms"
+            printf "${col}%s${Font_Suffix}" "$ms_txt"
         fi
     }
 
@@ -1538,10 +1638,11 @@ run_module_network() {
             IFS='|' read -r h_key h_cn h_en _ _ <<<"$h_entry"
             local gms="" gloss="100"
             [[ -f "$dir/glat_${h_key}" ]] && IFS='|' read -r gms gloss <"$dir/glat_${h_key}"
-            local glbl="$h_cn"
+            local glbl="$h_cn" glbl_w
             ((cn == 0)) && glbl="$h_en"
+            glbl_w=$(display_width "$glbl")
             local cell_txt
-            cell_txt="${Font_Cyan}${glbl}${Font_Suffix} $(_fmt_lat_token "$gms" "${gloss:-0}")"
+            cell_txt="${Font_Cyan}${glbl}${Font_Suffix} $(_fmt_lat_token "$gms" "${gloss:-0}" "$glbl_w")"
             ((g_idx++))
             if ((g_idx % 3 != 0)); then
                 g_row+="$(pad_cols_right "$cell_txt" 24)"
@@ -1643,10 +1744,9 @@ run_module_network() {
             }
             _print_peak_row() {
                 local plbl="$1" pmode="$2" pup="$3" pdn="$4" pms="$5" pretr="$6"
-                local pk_loc pms_s="${pms}ms"
+                local pk_loc pms_s
                 pk_loc=$(wrap_text_cols 22 "$plbl" | head -n 1)
-                [[ "$pms" == "-" || -z "$pms" ]] && pms_s="-"
-                [[ "$pms" =~ ^[0-9]+(\.[0-9]+)?$ ]] && pms_s="$(awk -v m="$pms" 'BEGIN{printf "%.0fms", m}')"
+                pms_s=$(fmt_lat_ms "$pms")
                 printf "${Font_Yellow}${Font_B}%s%s${Font_Green}%s%s${Font_Suffix}${Font_Green}%s%s${Font_Suffix}\n" \
                     "$(pad_cols_right "$pk_loc" 23)" \
                     "$(pad_cols_right "$pmode" 8)" \
@@ -1663,14 +1763,12 @@ run_module_network() {
 
             # 2) Remaining Global Core Hubs Strict Single-Thread (1T) Rows
             if [[ -s "$dir/st_global.list" ]]; then
-                local sn sup sdn sms sret s_lbl s_mode r_col
+                local sn sup sdn sms sret s_lbl s_mode r_col ms_d
                 ((cn)) && s_mode="单线程" || s_mode="Single"
                 while IFS='|' read -r sn sup sdn sms sret; do
                     [[ -z "$sn" ]] && continue
                     s_lbl=$(wrap_text_cols 22 "$sn" | head -n 1)
-                    local ms_d="${sms}ms"
-                    [[ "$sms" == "-" ]] && ms_d="-"
-                    [[ "$sms" =~ ^[0-9]+(\.[0-9]+)?$ ]] && ms_d="$(awk -v m="$sms" 'BEGIN{printf "%.0fms", m}')"
+                    ms_d=$(fmt_lat_ms "$sms")
                     r_col="$Font_Green"
                     [[ "$sret" =~ ^[0-9]+$ ]] && ((sret >= 100)) && r_col="$Font_Yellow"
                     printf "${Font_Cyan}%s${Font_Green}%s%s%s%s${r_col}%s${Font_Suffix}\n" \
@@ -1685,7 +1783,7 @@ run_module_network() {
         fi
 
         # Section 5: UDP NAT Type, Core UDP Protocols & 200Mbps UDP Stream Quality
-        local nat_code q4_ok q6_ok d4_ok d6_ok s4_ok s6_ok q4_ms s4_ms
+        local nat_code q4_ok q6_ok d4_ok d6_ok s4_ok s6_ok q4_ms s4_ms q6_ms s6_ms stun_ms_disp="" quic_ms_disp=""
         nat_code=$(kv_get "$dir/udp_proto.kv" "nat_code")
         q4_ok=$(kv_get "$dir/udp_proto.kv" "quic_v4_ok")
         q6_ok=$(kv_get "$dir/udp_proto.kv" "quic_v6_ok")
@@ -1695,6 +1793,12 @@ run_module_network() {
         s6_ok=$(kv_get "$dir/udp_proto.kv" "stun_v6_ok")
         q4_ms=$(kv_get "$dir/udp_proto.kv" "quic_v4_ms")
         s4_ms=$(kv_get "$dir/udp_proto.kv" "stun_v4_ms")
+        q6_ms=$(kv_get "$dir/udp_proto.kv" "quic_v6_ms")
+        s6_ms=$(kv_get "$dir/udp_proto.kv" "stun_v6_ms")
+        [[ "$s4_ok" == "1" ]] && stun_ms_disp="$s4_ms"
+        [[ -z "$stun_ms_disp" && "$s6_ok" == "1" ]] && stun_ms_disp="$s6_ms"
+        [[ "$q4_ok" == "1" ]] && quic_ms_disp="$q4_ms"
+        [[ -z "$quic_ms_disp" && "$q6_ok" == "1" ]] && quic_ms_disp="$q6_ms"
 
         if [[ -n "$nat_code" && "$nat_code" != "proxy_skip" ]]; then
             if ((cn)); then
@@ -1736,11 +1840,11 @@ run_module_network() {
                     ((cn)) && nat_lbl="UDP 阻断" || nat_lbl="UDP Blocked" ;;
             esac
             printf "${nat_bg}${Font_White}${Font_B} %s ${Font_Suffix}" "$nat_lbl"
-            if [[ -n "$s4_ms" && "$s4_ms" != "0.0" ]]; then
-                printf " ${Font_Green}STUN %.0fms${Font_Suffix}" "$s4_ms"
+            if [[ -n "$stun_ms_disp" && "$stun_ms_disp" != "0.0" ]]; then
+                printf " ${Font_Green}STUN %s${Font_Suffix}" "$(fmt_lat_ms "$stun_ms_disp")"
             fi
-            if [[ -n "$q4_ms" && "$q4_ms" != "0.0" ]]; then
-                printf " ${Font_Green}· QUIC %.0fms${Font_Suffix}" "$q4_ms"
+            if [[ -n "$quic_ms_disp" && "$quic_ms_disp" != "0.0" ]]; then
+                printf " ${Font_Green}· QUIC %s${Font_Suffix}" "$(fmt_lat_ms "$quic_ms_disp")"
             fi
             printf "\n"
 
@@ -2000,16 +2104,16 @@ run_module_network() {
         fi
         if [[ -s "$dir/st_global.list" || -n "$peak4_up" || -n "$peak6_up" ]]; then
             printf "| Location | Mode | ↑ Send | ↓ Recv | Latency | Retr |\n| :--- | :---: | :---: | :---: | :---: | :---: |\n"
-            [[ -n "$peak4_up" ]] && printf "| **%s** | \`IPv4 8T\` | **%s** | **%s** | \`%s ms\` | \`%s\` |\n" \
-                "$peak4_lbl" "$(fmt_mbps "$peak4_up")" "$(fmt_mbps "$peak4_dn")" "$peak4_ms" "$peak4_retr"
-            [[ -n "$peak6_up" ]] && printf "| **%s** | \`IPv6 8T\` | **%s** | **%s** | \`%s ms\` | \`%s\` |\n" \
-                "$peak6_lbl" "$(fmt_mbps "$peak6_up")" "$(fmt_mbps "$peak6_dn")" "$peak6_ms" "$peak6_retr"
+            [[ -n "$peak4_up" ]] && printf "| **%s** | \`IPv4 8T\` | **%s** | **%s** | \`%s\` | \`%s\` |\n" \
+                "$peak4_lbl" "$(fmt_mbps "$peak4_up")" "$(fmt_mbps "$peak4_dn")" "$(fmt_lat_ms "$peak4_ms")" "$peak4_retr"
+            [[ -n "$peak6_up" ]] && printf "| **%s** | \`IPv6 8T\` | **%s** | **%s** | \`%s\` | \`%s\` |\n" \
+                "$peak6_lbl" "$(fmt_mbps "$peak6_up")" "$(fmt_mbps "$peak6_dn")" "$(fmt_lat_ms "$peak6_ms")" "$peak6_retr"
             if [[ -s "$dir/st_global.list" ]]; then
                 local sn sup sdn sms srt
                 while IFS='|' read -r sn sup sdn sms srt; do
                     [[ -z "$sn" ]] && continue
-                    printf "| %s | \`1T\` | **%s** | **%s** | \`%s ms\` | \`%s\` |\n" \
-                        "$sn" "$(fmt_mbps "$sup")" "$(fmt_mbps "$sdn")" "$sms" "$srt"
+                    printf "| %s | \`1T\` | **%s** | **%s** | \`%s\` | \`%s\` |\n" \
+                        "$sn" "$(fmt_mbps "$sup")" "$(fmt_mbps "$sdn")" "$(fmt_lat_ms "$sms")" "$srt"
                 done <"$dir/st_global.list"
             fi
             printf "\n"

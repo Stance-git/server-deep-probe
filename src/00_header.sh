@@ -8,7 +8,7 @@
 # ==============================================================================
 
 SCRIPT_NAME="Server DeepProbe"
-CORE_VERSION="v2026.12.24"
+CORE_VERSION="v2026.12.25"
 PROJECT_URL="https://github.com/Stance-git/server-deep-probe"
 
 if ((BASH_VERSINFO[0] < 4)); then
@@ -413,6 +413,7 @@ init_lang() {
         L[s5_title]="5. Streaming & AI Services Unlock Check"
         L[s5_global]="   [Global Streaming & Social]"
         L[s5_ai]="   [AI Services]"
+        L[s5_web]="   [Search & Web Risk Access]"
         L[s5_reg_prefix]="   [Regional Streaming Auto-Check: "
         L[s5_svc]="Service: "
         L[s5_st]="Status:  "
@@ -531,6 +532,7 @@ init_lang() {
         L[s5_title]="五、流媒体及AI服务解锁检测"
         L[s5_global]="   [跨国流媒体与社交平台]"
         L[s5_ai]="   [AI 服务]"
+        L[s5_web]="   [搜索与站点风控准入]"
         L[s5_reg_prefix]="   [地区流媒体智能解锁："
         L[s5_svc]="服务商： "
         L[s5_st]="状态：   "

@@ -291,17 +291,142 @@ cleanup_all() {
 trap 'cleanup_all' EXIT
 trap 'cleanup_all; exit 130' INT TERM HUP
 
+# Detect live terminal column width on stderr / controlling TTY (0 if unknown)
+_detect_tty_cols() {
+    local sz="" cols=""
+    if sz=$(stty size <&2 2>/dev/null); then
+        read -r _ cols <<<"$sz"
+        if [[ "$cols" =~ ^[0-9]+$ ]] && ((cols > 0)); then
+            printf '%s' "$cols"
+            return 0
+        fi
+    fi
+    if [[ -r /dev/tty ]] && sz=$(stty size </dev/tty 2>/dev/null); then
+        read -r _ cols <<<"$sz"
+        if [[ "$cols" =~ ^[0-9]+$ ]] && ((cols > 0)); then
+            printf '%s' "$cols"
+            return 0
+        fi
+    fi
+    if [[ "${COLUMNS:-}" =~ ^[0-9]+$ ]] && ((COLUMNS > 0)); then
+        printf '%s' "$COLUMNS"
+        return 0
+    fi
+    printf '0'
+}
+
+# Fit "[tag]# msg" strictly inside max_cols display columns (CJK-aware, UTF-8 boundary safe)
+# Prevents narrow SSH / mobile terminals (e.g. 40 cols) from auto-wrapping spinner frames onto new lines.
+_fit_spinner_prefix() {
+    local raw_prefix="$1" max_cols="${2:-0}"
+    if ! [[ "$max_cols" =~ ^[0-9]+$ ]] || ((max_cols <= 0)); then
+        printf '%s' "$raw_prefix"
+        return 0
+    fi
+    LC_ALL=C awk -v MAXW="$max_cols" '
+    BEGIN {
+        for (i = 1; i < 256; i++) ord[sprintf("%c", i)] = i
+    }
+    function char_step(s, idx, slen,   b1, b2, b3) {
+        b1 = ord[substr(s, idx, 1)] + 0
+        if (b1 < 32 || b1 == 127) { STEP_LEN = 1; STEP_W = 0; return }
+        if (b1 < 128) { STEP_LEN = 1; STEP_W = 1; return }
+        if (b1 >= 192 && b1 < 224) {
+            STEP_LEN = (idx + 1 <= slen ? 2 : 1)
+            b2 = (STEP_LEN == 2 ? ord[substr(s, idx + 1, 1)] + 0 : 0)
+            STEP_W = (b1 == 204 || (b1 == 205 && b2 < 176)) ? 0 : 1
+            return
+        }
+        if (b1 >= 224 && b1 < 240) {
+            if (idx + 2 > slen) { STEP_LEN = 1; STEP_W = 1; return }
+            STEP_LEN = 3
+            b2 = ord[substr(s, idx + 1, 1)] + 0
+            b3 = ord[substr(s, idx + 2, 1)] + 0
+            if ((b1 == 226 && b2 == 128 && b3 >= 139 && b3 <= 143) ||
+                (b1 == 239 && b2 == 184 && b3 <= 143) ||
+                (b1 == 239 && b2 == 187 && b3 == 191)) { STEP_W = 0; return }
+            if ((b1 == 225 && (b2 == 132 || (b2 == 133 && b3 <= 159))) ||
+                (b1 == 226 && b2 >= 186) ||
+                (b1 >= 227 && b1 <= 233) ||
+                (b1 == 234 && (b2 <= 147 || b2 >= 176)) ||
+                (b1 >= 235 && b1 <= 236) ||
+                (b1 == 237 && b2 <= 158) ||
+                (b1 == 239 && ((b2 >= 164 && b2 <= 171) ||
+                               (b2 == 184 && b3 >= 144) ||
+                               (b2 == 185 && b3 <= 175) ||
+                               (b2 == 188 && b3 >= 129) ||
+                               (b2 == 189 && b3 <= 160) ||
+                               (b2 == 191 && b3 >= 160 && b3 <= 166)))) {
+                STEP_W = 2; return
+            }
+            STEP_W = 1; return
+        }
+        if (b1 >= 240) {
+            STEP_LEN = (idx + 3 <= slen ? 4 : 1)
+            STEP_W = 2; return
+        }
+        STEP_LEN = 1; STEP_W = 1
+    }
+    {
+        s = $0
+        slen = length(s)
+        idx = 1; tot = 0; n = 0
+        while (idx <= slen) {
+            char_step(s, idx, slen)
+            n++
+            c_str[n] = substr(s, idx, STEP_LEN)
+            c_w[n] = STEP_W
+            tot += STEP_W
+            idx += STEP_LEN
+        }
+        if (tot <= MAXW) {
+            printf "%s", s
+            exit
+        }
+        if (MAXW <= 2) {
+            printf "%s", substr("..", 1, (MAXW > 0 ? MAXW : 0))
+            exit
+        }
+        lim = MAXW - 2
+        cur = 0; out = ""
+        for (k = 1; k <= n; k++) {
+            if (cur + c_w[k] > lim) break
+            out = out c_str[k]
+            cur += c_w[k]
+        }
+        printf "%s..", out
+        exit
+    }' <<<"$raw_prefix"
+}
+
 start_spinner() {
     local tag_label="$1" msg="$2" pct="$3"
     stop_spinner
     [[ $MODE_JSON -eq 1 || ! -t 2 ]] && return 0
     (
+        trap 'exit 0' TERM INT HUP
         local frames=("⠋" "⠙" "⠹" "⠸" "⠼" "⠴" "⠦" "⠧" "⠇" "⠏")
-        local idx=0
+        local idx=0 tick=0 cols=0 last_cols=-1
+        local raw_pfx="[${tag_label}]# ${msg}" fit_pfx="[${tag_label}]# ${msg}"
+        local sfx_reserve=8
         while kill -0 "$MAIN_PID" 2>/dev/null; do
-            printf "\r${Font_LineClear}${Font_Cyan}${Font_B}[%s]# %s ${frames[idx]} %02d%%${Font_Suffix}" \
-                "$tag_label" "$msg" "$pct" >&2
+            if ((tick % 10 == 0)); then
+                cols=$(_detect_tty_cols)
+                if [[ "$cols" != "$last_cols" ]]; then
+                    last_cols="$cols"
+                    if [[ "$cols" =~ ^[0-9]+$ ]] && ((cols > 0)); then
+                        local max_pfx=$((cols - sfx_reserve))
+                        ((max_pfx < 4)) && max_pfx=4
+                        fit_pfx=$(_fit_spinner_prefix "$raw_pfx" "$max_pfx")
+                    else
+                        fit_pfx="$raw_pfx"
+                    fi
+                fi
+            fi
+            printf "\r\033[?7l${Font_LineClear}${Font_Cyan}${Font_B}%s ${frames[idx]} %02d%%${Font_Suffix}\033[?7h" \
+                "$fit_pfx" "$pct" >&2
             idx=$(((idx + 1) % 10))
+            tick=$((tick + 1))
             sleep 0.1 2>/dev/null || sleep 1
         done
     ) &
@@ -312,9 +437,13 @@ start_spinner() {
 stop_spinner() {
     if [[ -n "$SPINNER_PID" ]]; then
         kill "$SPINNER_PID" 2>/dev/null || true
-        wait "$SPINNER_PID" 2>/dev/null || true
+        local _sp_w=0
+        while kill -0 "$SPINNER_PID" 2>/dev/null && ((_sp_w < 15)); do
+            sleep 0.02 2>/dev/null || break
+            _sp_w=$((_sp_w + 1))
+        done
         SPINNER_PID=""
-        [[ $MODE_JSON -eq 0 && -t 2 ]] && printf "\r${Font_LineClear}" >&2
+        [[ $MODE_JSON -eq 0 && -t 2 ]] && printf "\r${Font_LineClear}\033[?7h" >&2
     fi
 }
 
@@ -5978,6 +6107,76 @@ resolve_cpu_native_spec() {
 # Full Module 1 Runner: Hardware + Dedicated SMART + Memory + FIO + GB5
 # Generates Terminal Output, Lossless Dark-Card PNG #1, HW_JSON & HW_MD_SECTION
 # ==============================================================================
+# Normalize L3 cache string on VMs where hypervisors (QEMU/KVM/Proxmox) expose each vCPU
+# as a separate 1-core virtual socket (Socket(s)=N, Core(s) per socket=1) and duplicate the
+# host package L3 cache across all N virtual sockets (e.g. Ryzen 9950X 64 MiB * 16 = "1 GiB (16 instances)").
+# Never divides bare-metal multi-socket servers or single-socket multi-CCD VMs.
+normalize_vm_l3_cache() {
+    local raw_l3="$1" is_ded="${2:-0}" spc="${3:-1}" cps="${4:-1}" sys_idx3_raw="${5:-}"
+    local clean_l3
+    clean_l3=$(LC_ALL=C awk '{
+        s = $0
+        gsub(/^[ \t]+|\([^)]*\)/, "", s)
+        gsub(/[ \t]+$/, "", s)
+        print s
+    }' <<<"$raw_l3")
+    if [[ -z "$clean_l3" ]] || [[ "$is_ded" == "1" ]] || ! [[ "$spc" =~ ^[0-9]+$ ]] || ((spc <= 1)); then
+        printf '%s' "$clean_l3"
+        return 0
+    fi
+    [[ "$cps" =~ ^[0-9]+$ ]] || cps=1
+    LC_ALL=C awk -v RAW="$raw_l3" -v CLEAN="$clean_l3" -v SPC="$spc" -v CPS="$cps" -v SYS3="$sys_idx3_raw" '
+    function to_kib(str,   val, u) {
+        if (match(str, /^[ \t]*[0-9]+(\.[0-9]+)?/)) {
+            val = substr(str, RSTART, RLENGTH) + 0
+            u = tolower(substr(str, RSTART + RLENGTH))
+            gsub(/^[ \t]+|[ \t]+$/, "", u)
+            if (u ~ /^g/) return val * 1048576.0
+            if (u ~ /^m/) return val * 1024.0
+            if (u ~ /^k/ || u == "") return val
+            if (u ~ /^b/) return val / 1024.0
+        }
+        return 0
+    }
+    function fmt_kib(k,   m, g) {
+        if (k >= 1048576 && (k % 1048576 == 0)) return sprintf("%d GiB", k / 1048576)
+        if (k >= 1048576) {
+            g = k / 1048576.0
+            return (int(g * 10 + 0.5) % 10 == 0) ? sprintf("%.0f GiB", g) : sprintf("%.1f GiB", g)
+        }
+        if (k >= 1024) {
+            m = k / 1024.0
+            return (int(m * 10 + 0.5) % 10 == 0) ? sprintf("%.0f MiB", m) : sprintf("%.1f MiB", m)
+        }
+        return sprintf("%.0f KiB", k)
+    }
+    BEGIN {
+        inst = 0
+        if (match(RAW, /\([0-9]+[ \t]+instances?\)/)) {
+            s_in = substr(RAW, RSTART + 1, RLENGTH - 2)
+            sub(/[ \t]+.*/, "", s_in)
+            inst = s_in + 0
+        }
+        tot_k = to_kib(CLEAN)
+        sys_k = to_kib(SYS3)
+        if (tot_k <= 0) { printf "%s", CLEAN; exit }
+
+        divide_n = 0
+        if (inst > 1 && inst == SPC && CPS <= 2 && (tot_k / inst) >= 4096) {
+            divide_n = inst
+        } else if (inst == 0 && CPS == 1 && sys_k >= 4096 && int((tot_k / sys_k) + 0.5) == SPC) {
+            divide_n = SPC
+        }
+
+        if (divide_n > 1) {
+            per_k = int((tot_k / divide_n) + 0.5)
+            printf "%s", fmt_kib(per_k)
+        } else {
+            printf "%s", CLEAN
+        }
+    }'
+}
+
 run_module_hardware() {
     local dir="$WORK_ROOT/mod_hw"
     mkdir -p "$dir"
@@ -6051,8 +6250,12 @@ run_module_hardware() {
         fi
         cpu_max_mhz=$(awk -F: '/^CPU max MHz:/ {gsub(/^[ \t]+|[ \t]+$/, "", $2); printf "%.0f", $2; exit}' <<<"$lsc")
         cpu_mhz=$(awk -F: '/^CPU MHz:/ {gsub(/^[ \t]+|[ \t]+$/, "", $2); printf "%.0f", $2; exit}' <<<"$lsc")
+        local raw_l3_line="" sys_idx3_sz=""
         l2_cache=$(awk -F: '/^L2 cache:/ {gsub(/^[ \t]+|\([^)]*\)/, "", $2); gsub(/[ \t]+$/, "", $2); print $2; exit}' <<<"$lsc")
-        l3_cache=$(awk -F: '/^L3 cache:/ {gsub(/^[ \t]+|\([^)]*\)/, "", $2); gsub(/[ \t]+$/, "", $2); print $2; exit}' <<<"$lsc")
+        raw_l3_line=$(awk -F: '/^L3 cache:/ {sub(/^[^:]+:[ \t]*/, "", $0); print $0; exit}' <<<"$lsc")
+        [[ -r /sys/devices/system/cpu/cpu0/cache/index3/size ]] && \
+            sys_idx3_sz=$(cat /sys/devices/system/cpu/cpu0/cache/index3/size 2>/dev/null || true)
+        [[ -n "$raw_l3_line" ]] && l3_cache=$(normalize_vm_l3_cache "$raw_l3_line" "$is_dedicated" "${spc:-1}" "${cps:-1}" "$sys_idx3_sz")
         cpu_flags=$(awk -F: '/^Flags:/ {print tolower($2); exit}' <<<"$lsc")
     fi
     if [[ -r /proc/cpuinfo ]]; then
@@ -8209,11 +8412,11 @@ resolve_is_native_ip() {
         printf '0'
         return 0
     fi
-    if [[ -n "$_rir_cc" && -n "$_cc" && "$_rir_cc" != "$_cc" ]]; then
-        printf '0'
-        return 0
-    fi
-    if [[ -n "$_sub_cc" && -n "$_cc" && "$_sub_cc" != "$_cc" ]]; then
+    # Longest-prefix authoritative RIR registration wins: an officially registered child subnet
+    # (RDAP/WHOIS inetnum/inet6num country) overrides parent LIR corporate headquarters country
+    # (e.g. a US-incorporated LIR assigning a GB RIPE subnet physically routed in GB).
+    local _eff_reg_cc="${_sub_cc:-$_rir_cc}"
+    if [[ -n "$_eff_reg_cc" && -n "$_cc" && "$_eff_reg_cc" != "$_cc" ]]; then
         printf '0'
         return 0
     fi
@@ -9535,100 +9738,283 @@ probe_ai_meta() {
 # zero repeated/advanced search queries that could degrade IP reputation).
 # ==============================================================================
 
+# Extract only the final HTTP response header block from curl -D output
+# (strips intermediate HTTP proxy "200 Connection established" blocks and CRs)
+extract_last_http_headers() {
+    local hdr_file="$1"
+    [[ -f "$hdr_file" ]] || return 0
+    LC_ALL=C awk '
+    /^HTTP\/[0-9.]+[ \t]+[0-9]+/ {
+        gsub(/\r$/, "", $0)
+        block = $0 "\n"
+        next
+    }
+    {
+        gsub(/\r$/, "", $0)
+        block = block $0 "\n"
+    }
+    END { printf "%s", block }' "$hdr_file"
+}
+
+# Pure classifier for passive Google Search HTTP response (status|reg|detail)
+# Avoids false positives from minified JS containing indexOf("/sorry/index") on 200 pages,
+# and rejects unverified 301/302 redirects (e.g. consent.google.com, google.cn, captive portals).
+classify_google_web_response() {
+    local code="${1:-000}" hdr_f="$2" body_f="$3"
+    local last_hdr="" loc_hdr="" sorry_hdr=0 reg=""
+    last_hdr=$(extract_last_http_headers "$hdr_f")
+    if [[ -n "$last_hdr" ]]; then
+        loc_hdr=$(LC_ALL=C awk 'tolower($1)=="location:" { sub(/^[^:]+:[ \t]*/, "", $0); print; exit }' <<<"$last_hdr")
+        grep -qiE '^x-sorry-redirect:' <<<"$last_hdr" && sorry_hdr=1
+    fi
+
+    if [[ -s "$body_f" ]]; then
+        local foot="" html_cc=""
+        foot=$(sed -n 's/.*class="[^"]*O3yKUb[^"]*"[^>]*>[[:space:]]*\([^<]*\)[[:space:]]*<.*/\1/p' "$body_f" 2>/dev/null | head -n 1)
+        [[ -n "$foot" ]] && reg=$(country_name_to_iso2 "$foot")
+        if [[ -z "$reg" ]]; then
+            html_cc=$(LC_ALL=C sed -n 's/.*<html[^>]*[[:space:]]lang="[A-Za-z]\{2,3\}-\([A-Za-z]\{2\}\)"[^>]*>.*/\1/p' "$body_f" 2>/dev/null | head -n 1)
+            [[ "$html_cc" =~ ^[A-Za-z]{2}$ ]] && reg="${html_cc^^}"
+        fi
+    fi
+    if [[ -z "$reg" && "$loc_hdr" =~ [\?\&]gl=([A-Za-z]{2})([^A-Za-z]|$) ]]; then
+        reg="${BASH_REMATCH[1]^^}"
+    fi
+    [[ "$reg" == "UK" ]] && reg="GB"
+    [[ "$reg" =~ ^(ZZ|XX|EU|AP)$ ]] && reg=""
+
+    local loc_lc="${loc_hdr,,}"
+    if [[ "$code" == "429" || $sorry_hdr -eq 1 || "$loc_lc" == *"/sorry/"* || "$loc_lc" == *"/sorry?"* ]] || \
+       { [[ -s "$body_f" ]] && grep -qiE 'id="captcha-form"|class="g-recaptcha"|action="[^"]*/sorry/|unusual traffic from your computer|<title>[[:space:]]*Sorry\.\.\.' "$body_f" 2>/dev/null; }; then
+        printf 'captcha|%s|google_sorry\n' "$reg"
+        return 0
+    fi
+
+    if [[ "$loc_lc" =~ ^https?://([^/]+\.)?(google\.cn|g\.cn)(/|\?|$) ]] || \
+       { [[ "$code" != "200" && -s "$body_f" ]] && grep -qiF 'www.google.cn' "$body_f" 2>/dev/null; }; then
+        printf 'cn|CN|google_cn\n'
+        return 0
+    fi
+
+    if [[ "$code" == "403" || "$code" == "451" || "$loc_lc" == *"support.google.com"*"blocked"* || "$loc_lc" == *"/unavailable"* ]]; then
+        printf 'no|%s|http_%s\n' "$reg" "$code"
+        return 0
+    fi
+
+    if [[ "$code" =~ ^30[12378]$ ]]; then
+        if [[ "$loc_lc" == *"consent.google."* ]]; then
+            printf 'consent|%s|consent_redirect\n' "$reg"
+            return 0
+        fi
+        if [[ "$loc_lc" =~ ^(/search\?|https?://www\.google\.[a-z.]+/(search\?|webhp|\?|$)) ]]; then
+            printf 'redir|%s|%s\n' "$reg" "$loc_hdr"
+            return 0
+        fi
+        printf 'bad|%s|http_%s\n' "$reg" "$code"
+        return 0
+    fi
+
+    if [[ "$code" == "200" && -s "$body_f" ]] && \
+       grep -qiE '<title>[^<]*Google|httpservice/retry/enablejs|name="q"|id="search"' "$body_f" 2>/dev/null; then
+        printf 'pass|%s|http_200\n' "$reg"
+        return 0
+    fi
+
+    printf 'bad|%s|http_%s\n' "$reg" "${code:-000}"
+}
+
 probe_web_google_search() {
     local stack="$1" out="$2"
-    if [[ "$stack" == "6" && -z "$(resolve_aaaa "www.google.com")" ]]; then
+    if [[ "$stack" == "6" && -z "$RAW_PROXY" && -z "$(resolve_aaaa "www.google.com")" ]]; then
         write_media_res "$out" "noipv6" "" "" "no_aaaa"
         return 0
     fi
-    local hdr_f="${out}.h" body_f="${out}.b" code="" loc_hdr="" reg="" rc=0
+    local g_cookies="CONSENT=YES+; SOCS=CAISHAgBEhJnd3NfMjAyNDA1MTUtMF9SQzIaAmVuIAEaBgiAo_2xBg"
+    local hdr_f="${out}.h" body_f="${out}.b" code="" rc=0
     code=$(curl_s "$stack" "https://www.google.com/search?q=linux&hl=en" \
         -sS -o "$body_f" -D "$hdr_f" --max-time 7 -A "$UA_CHROME" \
-        -H "Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8" \
+        -H "Accept: text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8" \
         -H "Accept-Language: en-US,en;q=0.9" \
-        -b "CONSENT=YES+cb.20220301-11-p0.en+FX+700" \
+        -H "Sec-CH-UA: $SEC_CH_UA" \
+        -H "Sec-CH-UA-Mobile: ?0" \
+        -H "Sec-CH-UA-Platform: \"Windows\"" \
+        -H "Upgrade-Insecure-Requests: 1" \
+        -H "Sec-Fetch-Dest: document" \
+        -H "Sec-Fetch-Mode: navigate" \
+        -H "Sec-Fetch-Site: none" \
+        -H "Sec-Fetch-User: ?1" \
+        -b "$g_cookies" \
         -w "%{http_code}" 2>/dev/null) || rc=$?
-    [[ -f "$hdr_f" ]] && loc_hdr=$(awk 'tolower($1)=="location:" {print $2; exit}' "$hdr_f" | tr -d '\r')
-    if [[ "$code" == "200" && -s "$body_f" ]]; then
-        local foot
-        foot=$(sed -n 's/.*class="[^"]*O3yKUb[^"]*"[^>]*>[[:space:]]*\([^<]*\)[[:space:]]*<.*/\1/p' "$body_f" | head -n 1)
-        [[ -n "$foot" ]] && reg=$(country_name_to_iso2 "$foot")
-    fi
-    if [[ "$code" == "429" || "$loc_hdr" == *"/sorry/"* ]] || \
-       { [[ -f "$body_f" ]] && grep -qiE '/sorry/index|g-recaptcha|unusual traffic from your computer' "$body_f" 2>/dev/null; }; then
+
+    local st="" reg="" det=""
+    IFS='|' read -r st reg det <<<"$(classify_google_web_response "$code" "$hdr_f" "$body_f")"
+
+    # Follow at most one same-origin canonical search redirect (never solving challenges)
+    if [[ "$st" == "redir" && -n "$det" ]]; then
+        local next_url="$det"
+        [[ "$next_url" == /* ]] && next_url="https://www.google.com${next_url}"
         rm -f "$hdr_f" "$body_f"
-        write_media_res "$out" "captcha" "$reg" "" "google_sorry"
-        return 0
+        rc=0
+        code=$(curl_s "$stack" "$next_url" \
+            -sS -o "$body_f" -D "$hdr_f" --max-time 7 -A "$UA_CHROME" \
+            -H "Accept: text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8" \
+            -H "Accept-Language: en-US,en;q=0.9" \
+            -H "Sec-CH-UA: $SEC_CH_UA" \
+            -H "Sec-CH-UA-Mobile: ?0" \
+            -H "Sec-CH-UA-Platform: \"Windows\"" \
+            -H "Upgrade-Insecure-Requests: 1" \
+            -H "Sec-Fetch-Dest: document" \
+            -H "Sec-Fetch-Mode: navigate" \
+            -H "Sec-Fetch-Site: none" \
+            -H "Sec-Fetch-User: ?1" \
+            -b "$g_cookies" \
+            -w "%{http_code}" 2>/dev/null) || rc=$?
+        local reg2=""
+        IFS='|' read -r st reg2 det <<<"$(classify_google_web_response "$code" "$hdr_f" "$body_f")"
+        [[ -n "$reg2" ]] && reg="$reg2"
     fi
     rm -f "$hdr_f" "$body_f"
-    if [[ "$code" == "200" || "$code" == "301" || "$code" == "302" ]]; then
-        write_media_res "$out" "pass" "$reg" "" "http_${code}"
-    elif [[ "$code" == "403" ]]; then
-        write_media_res "$out" "no" "$reg" "" "http_403"
-    elif [[ "$stack" == "6" && "$rc" -eq 6 ]]; then
+
+    if [[ "$st" == "redir" || "$st" == "consent" ]]; then
+        st="bad"
+    fi
+    if [[ "$st" == "bad" && "$stack" == "6" && "$rc" -eq 6 ]]; then
         write_media_res "$out" "noipv6" "" "" "no_aaaa"
     else
-        write_media_res "$out" "bad" "$reg" "" "http_${code:-000}"
+        write_media_res "$out" "$st" "$reg" "" "$det"
     fi
 }
 
-probe_web_duckduckgo() {
-    local stack="$1" out="$2"
-    if [[ "$stack" == "6" && -z "$(resolve_aaaa "html.duckduckgo.com")" ]]; then
-        write_media_res "$out" "noipv6" "" "" "no_aaaa"
+# Pure classifier for a single passive Cloudflare WAF endpoint response (verdict|colo|detail)
+# Distinguishes genuine Cloudflare edge challenges (cf-mitigated: challenge / Turnstile) and
+# Cloudflare IP/ASN bans (Error 1005/1006/1020) from non-Cloudflare or origin 5xx errors.
+classify_cf_waf_response() {
+    local code="${1:-000}" hdr_f="$2" body_f="$3"
+    local last_hdr="" cf_mit="" srv_hdr="" cf_ray="" colo="" is_cf=0
+    last_hdr=$(extract_last_http_headers "$hdr_f")
+    if [[ -n "$last_hdr" ]]; then
+        cf_mit=$(LC_ALL=C awk 'tolower($1)=="cf-mitigated:" { sub(/^[^:]+:[ \t]*/, "", $0); print tolower($0); exit }' <<<"$last_hdr")
+        srv_hdr=$(LC_ALL=C awk 'tolower($1)=="server:" { sub(/^[^:]+:[ \t]*/, "", $0); print tolower($0); exit }' <<<"$last_hdr")
+        cf_ray=$(LC_ALL=C awk 'tolower($1)=="cf-ray:" { sub(/^[^:]+:[ \t]*/, "", $0); print; exit }' <<<"$last_hdr")
+    fi
+    if [[ "$cf_ray" == *-* ]]; then
+        colo="${cf_ray##*-}"
+        [[ "$colo" =~ ^[A-Z]{3}$ ]] || colo=""
+    fi
+    [[ "$srv_hdr" == *"cloudflare"* || -n "$cf_ray" || -n "$cf_mit" ]] && is_cf=1
+
+    if [[ "$cf_mit" == *"challenge"* ]]; then
+        printf 'challenge|%s|cf_mitigated\n' "$colo"
         return 0
     fi
-    local body_f="${out}.b" code="" rc=0
-    code=$(curl_s "$stack" "https://html.duckduckgo.com/html/?q=linux" \
-        -sS -o "$body_f" --max-time 7 -A "$UA_CHROME" \
-        -H "Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8" \
-        -H "Accept-Language: en-US,en;q=0.9" \
-        -w "%{http_code}" 2>/dev/null) || rc=$?
-    if [[ "$code" == "202" || "$code" == "418" || "$code" == "429" ]] || \
-       { [[ -f "$body_f" ]] && grep -qiE 'anomaly-modal|cc=botnet|bots use DuckDuckGo' "$body_f" 2>/dev/null; }; then
-        rm -f "$body_f"
-        write_media_res "$out" "captcha" "" "" "ddg_challenge"
-        return 0
+    if ((is_cf == 1)); then
+        if [[ "$code" == "429" ]] || \
+           { [[ -s "$body_f" ]] && grep -qiE '/cdn-cgi/challenge-platform/|__cf_chl_|<title>[[:space:]]*(Just a moment\.\.\.|Attention Required! \| Cloudflare)[[:space:]]*</title>' "$body_f" 2>/dev/null; }; then
+            printf 'challenge|%s|cf_challenge_%s\n' "$colo" "$code"
+            return 0
+        fi
+        if [[ "$code" == "403" && -s "$body_f" ]] && \
+           grep -qiE 'Error 10(05|06|07|08|09|20)|cf-error-details|banned your IP address|banned the Autonomous System Number|Access denied.*Cloudflare Ray ID' "$body_f" 2>/dev/null; then
+            printf 'block|%s|cf_block_403\n' "$colo"
+            return 0
+        fi
+        if [[ "$code" =~ ^(200|204|301|302|303|307|308)$ ]]; then
+            printf 'pass|%s|http_%s\n' "$colo" "$code"
+            return 0
+        fi
     fi
-    rm -f "$body_f"
-    if [[ "$code" == "200" ]]; then
-        write_media_res "$out" "pass" "" "" "http_200"
-    elif [[ "$code" == "403" ]]; then
-        write_media_res "$out" "no" "" "" "http_403"
-    elif [[ "$stack" == "6" && "$rc" -eq 6 ]]; then
-        write_media_res "$out" "noipv6" "" "" "no_aaaa"
+    printf 'err|%s|http_%s\n' "$colo" "${code:-000}"
+}
+
+# Quorum aggregator across independent dual-stack Cloudflare WAF zones (status|loc|method|detail)
+# Never falls back to cdn-cgi/trace -> pass when WAF targets fail, and guards against single-site JA3 drift.
+aggregate_cf_waf_quorum() {
+    local cf_loc="$1" cf_colo="$2"
+    shift 2
+    local n_pass=0 n_chal=0 n_blk=0 item v c _
+    for item in "$@"; do
+        [[ -z "$item" ]] && continue
+        IFS='|' read -r v c _ <<<"$item"
+        [[ -z "$cf_colo" && -n "$c" ]] && cf_colo="$c"
+        case "$v" in
+            pass)      ((n_pass++)) ;;
+            challenge) ((n_chal++)) ;;
+            block)     ((n_blk++)) ;;
+        esac
+    done
+
+    if ((n_chal >= 2 || (n_chal >= 1 && n_pass <= 1))); then
+        printf 'captcha|%s||%s\n' "$cf_loc" "${cf_colo:-cf_challenge}"
+    elif ((n_blk >= 2 || (n_blk >= 1 && n_pass == 0))); then
+        printf 'no|%s||%s\n' "$cf_loc" "${cf_colo:-cf_blocked}"
+    elif ((n_pass >= 1)); then
+        printf 'pass|%s||%s\n' "$cf_loc" "${cf_colo:-http_200}"
     else
-        write_media_res "$out" "bad" "" "" "http_${code:-000}"
+        printf 'bad|||http_000\n'
     fi
 }
 
 probe_web_cloudflare_edge() {
     local stack="$1" out="$2"
-    local trace_txt="" cf_loc="" cf_colo="" hdr_f="${out}.h" code=""
-    trace_txt=$(curl_s "$stack" "https://www.cloudflare.com/cdn-cgi/trace" -fsS --max-time 5 -A "$UA_CHROME" 2>/dev/null || true)
-    if [[ -n "$trace_txt" ]]; then
-        cf_loc=$(sed -n 's/^loc=//p' <<<"$trace_txt" | head -n 1 | tr -d '\r')
-        cf_colo=$(sed -n 's/^colo=//p' <<<"$trace_txt" | head -n 1 | tr -d '\r')
+    local -a cf_targets=(
+        "https://www.patreon.com/"
+        "https://www.digitalocean.com/"
+        "https://gitlab.com/explore"
+    )
+    local trace_f="${out}.tr" idx
+    (
+        curl_s "$stack" "https://www.cloudflare.com/cdn-cgi/trace" \
+            -fsS --max-time 5 -A "$UA_CHROME" >"$trace_f" 2>/dev/null || true
+    ) &
+    for idx in "${!cf_targets[@]}"; do
+        (
+            local t_url="${cf_targets[$idx]}"
+            local h_f="${out}.h${idx}" b_f="${out}.b${idx}" r_f="${out}.r${idx}" t_code="" t_rc=0
+            t_code=$(curl_s "$stack" "$t_url" \
+                -sS -o "$b_f" -D "$h_f" --max-time 6 -A "$UA_CHROME" \
+                -H "Accept: text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8" \
+                -H "Accept-Language: en-US,en;q=0.9" \
+                -H "Sec-CH-UA: $SEC_CH_UA" \
+                -H "Sec-CH-UA-Mobile: ?0" \
+                -H "Sec-CH-UA-Platform: \"Windows\"" \
+                -H "Upgrade-Insecure-Requests: 1" \
+                -H "Sec-Fetch-Dest: document" \
+                -H "Sec-Fetch-Mode: navigate" \
+                -H "Sec-Fetch-Site: none" \
+                -H "Sec-Fetch-User: ?1" \
+                -w "%{http_code}" 2>/dev/null) || t_rc=$?
+            printf '%s|%d\n' "$(classify_cf_waf_response "$t_code" "$h_f" "$b_f")" "$t_rc" >"$r_f"
+            rm -f "$h_f" "$b_f"
+        ) &
+    done
+    wait
+
+    local cf_loc="" cf_colo=""
+    if [[ -s "$trace_f" ]]; then
+        cf_loc=$(sed -n 's/^loc=//p' "$trace_f" | head -n 1 | tr -d '\r')
+        cf_colo=$(sed -n 's/^colo=//p' "$trace_f" | head -n 1 | tr -d '\r')
     fi
-    code=$(curl_s "$stack" "https://stackoverflow.com/questions" \
-        -sS -o /dev/null -D "$hdr_f" --max-time 7 -A "$UA_CHROME" \
-        -H "Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8" \
-        -H "Accept-Language: en-US,en;q=0.9" \
-        -w "%{http_code}" 2>/dev/null || true)
-    if [[ -f "$hdr_f" ]] && grep -qiE '^cf-mitigated:[[:space:]]*challenge' "$hdr_f" 2>/dev/null; then
-        rm -f "$hdr_f"
-        write_media_res "$out" "captcha" "$cf_loc" "" "${cf_colo:-cf_challenge}"
-        return 0
-    fi
-    rm -f "$hdr_f"
-    if [[ "$code" == "200" || "$code" == "301" || "$code" == "302" ]]; then
-        write_media_res "$out" "pass" "$cf_loc" "" "${cf_colo:-http_200}"
-    elif [[ "$code" == "403" || "$code" == "429" || "$code" == "503" ]]; then
-        write_media_res "$out" "captcha" "$cf_loc" "" "${cf_colo:-http_${code}}"
-    elif [[ -n "$cf_loc" ]]; then
-        write_media_res "$out" "pass" "$cf_loc" "" "${cf_colo:-trace_only}"
+    rm -f "$trace_f"
+
+    local -a verdicts=()
+    local dns6_fails=0 total_t=${#cf_targets[@]}
+    for idx in "${!cf_targets[@]}"; do
+        local r_f="${out}.r${idx}"
+        if [[ -f "$r_f" ]]; then
+            local v_part c_part d_part rc_part
+            IFS='|' read -r v_part c_part d_part rc_part <"$r_f"
+            verdicts+=("${v_part}|${c_part}|${d_part}")
+            [[ "$rc_part" == "6" ]] && ((dns6_fails++))
+            rm -f "$r_f"
+        fi
+    done
+
+    local agg_st="" agg_loc="" agg_mth="" agg_det=""
+    IFS='|' read -r agg_st agg_loc agg_mth agg_det <<<"$(aggregate_cf_waf_quorum "$cf_loc" "$cf_colo" "${verdicts[@]}")"
+    if [[ "$agg_st" == "bad" && "$stack" == "6" && -z "$cf_loc" && $dns6_fails -eq $total_t ]]; then
+        write_media_res "$out" "noipv6" "" "" "no_aaaa"
     else
-        write_media_res "$out" "bad" "" "" "http_${code:-000}"
+        write_media_res "$out" "$agg_st" "$agg_loc" "$agg_mth" "$agg_det"
     fi
 }
 
@@ -11227,6 +11613,27 @@ DNSBL_SERVERS=(
     "bl.fmb.la"
 )
 
+# RFC 5782-verified IPv6-capable DNSBL zones (tested against ::ffff:127.0.0.2 test vector)
+DNSBL_SERVERS_V6=(
+    "zen.spamhaus.org"
+    "bl.spamcop.net"
+    "b.barracudacentral.org"
+    "dnsbl.dronebl.org"
+    "bl.blocklist.de"
+    "dnsbl-1.uceprotect.net"
+    "dnsbl-3.uceprotect.net"
+    "all.s5h.net"
+    "rbl.interserver.net"
+    "dnsbl.spfbl.net"
+    "bl.nordspam.com"
+    "black.junkemailfilter.com"
+    "bl.ipv6.spameatingmonkey.net"
+    "dnsbl.justspam.org"
+    "rbl.abuse.ro"
+    "z.mailspike.net"
+    "dnsbl.zapbl.net"
+)
+
 MAIL_PROVIDERS=(
     "Gmail:gmail.com:gmail-smtp-in.l.google.com"
     "Outlook:outlook.com:outlook-com.olc.protection.outlook.com"
@@ -11355,17 +11762,31 @@ probe_mail_and_dnsbl() {
         fi
     ) &
 
-    # 3. External Mail IP Reputation Websites & Authoritative DNSBL (IPv4)
+    # 3. External Mail IP Reputation Websites & Authoritative DNSBL (Dual-Stack IPv4 + IPv6)
+    local rev_ip=""
+    local -a active_dnsbls=()
     if [[ "$stack" == "4" ]]; then
-        local rev_ip
         rev_ip=$(awk -F. '{printf "%s.%s.%s.%s", $4, $3, $2, $1}' <<<"$ip")
+        active_dnsbls=("${DNSBL_SERVERS[@]}")
+    elif [[ "$stack" == "6" ]]; then
+        local cym_q6
+        cym_q6=$(build_cymru_origin_qname "$ip")
+        rev_ip="${cym_q6%.origin6.asn.cymru.com}"
+        active_dnsbls=("${DNSBL_SERVERS_V6[@]}")
+    fi
 
-        # 3a. MXToolbox Cloud Blacklist API (~60 mail RBLs)
+    if [[ -n "$rev_ip" ]]; then
+        # 3a. MXToolbox Cloud Blacklist API (~60 mail RBLs; supports IPv4 & IPv6)
         (
             local mxt_tok mxt_html ok_cnt list_cnt list_names
             mxt_tok=$(curl_aux -4 -fsS --max-time 4 "https://mxtoolbox.com/api/v1/user" -A "$UA_CHROME" | jq -r '.TempAuthKey // empty' 2>/dev/null || true)
             if [[ -n "$mxt_tok" ]]; then
-                mxt_html=$(curl_aux -4 -fsS --max-time 7 "https://mxtoolbox.com/api/v1/Lookup?command=blacklist&argument=${ip}&resultIndex=1&disableRhsbl=true&format=2" \
+                mxt_html=$(curl_aux -4 -fsS --max-time 7 -G "https://mxtoolbox.com/api/v1/Lookup" \
+                    --data-urlencode "command=blacklist" \
+                    --data-urlencode "argument=${ip}" \
+                    --data-urlencode "resultIndex=1" \
+                    --data-urlencode "disableRhsbl=true" \
+                    --data-urlencode "format=2" \
                     -H "TempAuthorization: $mxt_tok" -A "$UA_CHROME" | jq -r '.HTML_Value // empty' 2>/dev/null || true)
                 if [[ -n "$mxt_html" ]]; then
                     ok_cnt=$(printf '%s' "$mxt_html" | grep -oE 'alt=.Status Ok.' | wc -l | tr -d ' ')
@@ -11379,10 +11800,10 @@ probe_mail_and_dnsbl() {
             fi
         ) &
 
-        # 3b. Blocklist.de Abuse/Mail Server Attack API
+        # 3b. Blocklist.de Abuse/Mail Server Attack API (supports IPv4 & IPv6)
         (
             local blde att rep
-            blde=$(curl_aux -4 -fsS --max-time 5 "https://api.blocklist.de/api.php?ip=${ip}")
+            blde=$(curl_aux -4 -fsS --max-time 5 -G "https://api.blocklist.de/api.php" --data-urlencode "ip=${ip}")
             if [[ "$blde" == *"attacks:"* ]]; then
                 att=$(printf '%s' "$blde" | grep -oE 'attacks:[[:space:]]*[0-9]+' | grep -oE '[0-9]+' | head -n 1)
                 rep=$(printf '%s' "$blde" | grep -oE 'reports:[[:space:]]*[0-9]+' | grep -oE '[0-9]+' | head -n 1)
@@ -11390,10 +11811,10 @@ probe_mail_and_dnsbl() {
             fi
         ) &
 
-        # 3c. StopForumSpam API
+        # 3c. StopForumSpam API (supports IPv4 & IPv6)
         (
             local sfs app freq
-            sfs=$(curl_aux -4 -fsS --max-time 5 "https://api.stopforumspam.org/api?ip=${ip}&json")
+            sfs=$(curl_aux -4 -fsS --max-time 5 -G "https://api.stopforumspam.org/api" --data-urlencode "ip=${ip}" --data-urlencode "json=")
             if [[ -n "$sfs" && "$sfs" == *'"success":1'* ]]; then
                 app=$(jq -r '.ip.appears // 0' <<<"$sfs" 2>/dev/null || echo "0")
                 freq=$(jq -r '.ip.frequency // 0' <<<"$sfs" 2>/dev/null || echo "0")
@@ -11401,7 +11822,7 @@ probe_mail_and_dnsbl() {
             fi
         ) &
 
-        # 3d. Spamhaus Direct Authoritative NS Query (bypasses 8.8.8.8/1.1.1.1 open-resolver block) + 36 DNSBLs
+        # 3d. Spamhaus Direct Authoritative NS Query (bypasses 8.8.8.8/1.1.1.1 open-resolver block) + RFC 5782 DNSBLs
         if command -v dig >/dev/null 2>&1; then
             (
                 local sh_ans
@@ -11428,7 +11849,8 @@ probe_mail_and_dnsbl() {
                 fi
             ) &
 
-            for bl in "${DNSBL_SERVERS[@]}"; do
+            local bl
+            for bl in "${active_dnsbls[@]}"; do
                 bl="${bl// /}"
                 [[ -z "$bl" || "$bl" == "zen.spamhaus.org" ]] && continue
                 (
@@ -11520,7 +11942,6 @@ inspect_ip() {
     probe_ai_meta "$stack" "$dir/a_meta" &
 
     probe_web_google_search "$stack" "$dir/w_google" &
-    probe_web_duckduckgo "$stack" "$dir/w_ddg" &
     probe_web_cloudflare_edge "$stack" "$dir/w_cf" &
     probe_web_wikipedia_block "$stack" "$ip" "$dir/w_wiki" &
     wait
@@ -11718,6 +12139,14 @@ inspect_ip() {
     if [[ -f "$dir/a_meta" ]]; then
         IFS='|' read -r _ meta_cc _ _ <"$dir/a_meta"
         [[ -n "$meta_cc" ]] && meta_name=$(iso2_to_display_name "$meta_cc")
+    fi
+    # Backfill Google Search region from real-time Google Geo on the same stack when SearchGuard omits O3yKUb (e.g. US)
+    if [[ -n "$gem_cc" && "$gem_cc" =~ ^[A-Z]{2}$ && -f "$dir/w_google" ]]; then
+        local wg_st="" wg_reg="" wg_mth="" wg_ext=""
+        IFS='|' read -r wg_st wg_reg wg_mth wg_ext <"$dir/w_google"
+        if [[ -z "$wg_reg" && ( "$wg_st" == "pass" || "$wg_st" == "captcha" || "$wg_st" == "no" ) ]]; then
+            write_media_res "$dir/w_google" "$wg_st" "$gem_cc" "$wg_mth" "$wg_ext"
+        fi
     fi
 
     # Native vs Broadcast (Strictly authoritative 5-RIR delegation/RDAP/WHOIS + active BGP Anycast table;
@@ -12396,7 +12825,7 @@ inspect_ip() {
 
         printf "${Font_Cyan}${Font_B}%s${Font_Suffix}\n" "${L[s5_web]}"
         render_media_matrix 0 "w_" \
-            "google:Google" "ddg:DuckGo" "cf:CF-WAF" "wiki:WikiEdit"
+            "google:Google" "cf:CF-WAF" "wiki:WikiEdit"
 
         if ((${#REG_KEYS[@]} > 0)); then
             printf "${Font_Cyan}${Font_B}%s%s]${Font_Suffix}\n" "${L[s5_reg_prefix]}" "$REG_SUITE_TITLE"
@@ -12494,8 +12923,8 @@ inspect_ip() {
                     fi
                 fi
 
-                # Multi-Website Mail IP Reputation Summary (72-col wrapped)
-                if [[ "$stack" == "4" && "$mail_st" != "skip" ]]; then
+                # Multi-Website Mail IP Reputation Summary & DNSBL Matrix (72-col wrapped, Dual-Stack)
+                if [[ "$mail_st" != "skip" ]]; then
                     local -a web_badges=() web_widths=()
                     add_web_badge() {
                         local bg="$1" txt="$2"
@@ -12682,7 +13111,7 @@ inspect_ip() {
         local g_json a_json w_json r_json="{}"
         g_json=$(build_media_json "m_" "tiktok:TikTok" "disney:DisneyPlus" "netflix:Netflix" "youtube:YouTube" "amazon:AmazonPrimeVideo" "spotify:Spotify" "reddit:Reddit")
         a_json=$(build_media_json "a_" "chatgpt:ChatGPT" "claude:Claude" "gemini:Gemini" "grok:Grok" "meta:MetaAI")
-        w_json=$(build_media_json "w_" "google:GoogleSearch" "ddg:DuckDuckGo" "cf:CloudflareWAF" "wiki:WikipediaEdit")
+        w_json=$(build_media_json "w_" "google:GoogleSearch" "cf:CloudflareWAF" "wiki:WikipediaEdit")
         if ((${#REG_KEYS[@]} > 0)); then
             local -a r_pairs=() i
             for ((i = 0; i < ${#REG_KEYS[@]}; i++)); do
@@ -12938,7 +13367,7 @@ inspect_ip() {
             printf "| **AI Services** | %s |\n" "$row_parts"
         fi
 
-        local -a w_items=("google:Google" "ddg:DuckDuckGo" "cf:CF-WAF" "wiki:WikiEdit")
+        local -a w_items=("google:Google" "cf:CF-WAF" "wiki:WikiEdit")
         row_parts=""
         for it in "${w_items[@]}"; do
             fk="${it%%:*}"; lbl="${it#*:}"; st="bad"; reg=""; mth=""
@@ -13075,6 +13504,106 @@ fmt_lat_ms() {
     }'
 }
 
+# Format TCP retransmit count compactly and uniformly (<10k exact, 10k..99.9k -> xx.xk, >=100k -> xxxk, >=1M -> x.xxM)
+fmt_retr_num() {
+    local r="${1:--}"
+    if [[ "$r" =~ ^[0-9]+$ ]]; then
+        LC_ALL=C awk -v x="$r" 'BEGIN {
+            if (x >= 1000000) printf "%.2fM", x / 1000000.0
+            else if (x >= 100000) printf "%.0fk", x / 1000.0
+            else if (x >= 10000) printf "%.1fk", x / 1000.0
+            else printf "%d", x
+        }'
+    else
+        printf '%s' "$r"
+    fi
+}
+
+# Order already-shuffled candidate endpoints of a single city hub by measured RTT:
+# Keeps all low-RTT local-tier endpoints (within min_rtt + 2.5ms and 1.5x*min_rtt + 1.0ms)
+# in their incoming shuffled order for load spreading, pushes tromboning/detour endpoints
+# (e.g. Leaseweb London routing via Amsterdam at 8ms vs local London 1.2ms) behind them sorted by RTT,
+# and appends unreached endpoints as last-resort fallbacks.
+# Stdin lines: idx|rtt_or_empty|endpoint_spec
+# Output: chosen_rtt|ordered_endpoints_spec (empty if 0 endpoints reachable)
+order_hub_endpoints_by_rtt() {
+    LC_ALL=C awk -F'|' '
+    NF >= 3 {
+        idx = $1 + 0
+        rtt = $2
+        ep = $3
+        for (k = 4; k <= NF; k++) ep = ep "|" $k
+        n++
+        a_idx[n] = idx
+        a_ep[n] = ep
+        if (rtt ~ /^[0-9]+(\.[0-9]+)?$/ && rtt + 0 > 0) {
+            v = rtt + 0
+            a_ok[n] = 1
+            a_rtt[n] = v
+            a_rtts[n] = rtt
+            if (!has_ok || v < min_rtt) {
+                min_rtt = v
+                has_ok = 1
+            }
+        } else {
+            a_ok[n] = 0
+            a_rtt[n] = 999999
+        }
+    }
+    END {
+        if (!has_ok) exit
+        # Preserve incoming shuffled index order first
+        for (i = 1; i <= n; i++) {
+            for (j = i + 1; j <= n; j++) {
+                if (a_idx[j] < a_idx[i]) {
+                    t = a_idx[i]; a_idx[i] = a_idx[j]; a_idx[j] = t
+                    t = a_ep[i];  a_ep[i]  = a_ep[j];  a_ep[j]  = t
+                    t = a_ok[i];  a_ok[i]  = a_ok[j];  a_ok[j]  = t
+                    t = a_rtt[i]; a_rtt[i] = a_rtt[j]; a_rtt[j] = t
+                    t = a_rtts[i]; a_rtts[i] = a_rtts[j]; a_rtts[j] = t
+                }
+            }
+        }
+        lim1 = min_rtt + 2.5
+        lim2 = min_rtt * 1.5 + 1.0
+        thresh = (lim1 < lim2 ? lim1 : lim2)
+
+        chosen_rtt = ""
+        ordered = ""
+        n2 = 0
+        for (i = 1; i <= n; i++) {
+            if (a_ok[i] && a_rtt[i] <= thresh) {
+                if (chosen_rtt == "") chosen_rtt = a_rtts[i]
+                ordered = (ordered == "" ? a_ep[i] : ordered ";" a_ep[i])
+            } else if (a_ok[i]) {
+                n2++
+                b_rtt[n2] = a_rtt[i]
+                b_rtts[n2] = a_rtts[i]
+                b_ep[n2] = a_ep[i]
+            }
+        }
+        for (i = 1; i <= n2; i++) {
+            for (j = i + 1; j <= n2; j++) {
+                if (b_rtt[j] < b_rtt[i]) {
+                    t = b_rtt[i];  b_rtt[i]  = b_rtt[j];  b_rtt[j]  = t
+                    t = b_rtts[i]; b_rtts[i] = b_rtts[j]; b_rtts[j] = t
+                    t = b_ep[i];   b_ep[i]   = b_ep[j];   b_ep[j]   = t
+                }
+            }
+            if (chosen_rtt == "") chosen_rtt = b_rtts[i]
+            ordered = (ordered == "" ? b_ep[i] : ordered ";" b_ep[i])
+        }
+        for (i = 1; i <= n; i++) {
+            if (!a_ok[i]) {
+                ordered = (ordered == "" ? a_ep[i] : ordered ";" a_ep[i])
+            }
+        }
+        if (chosen_rtt != "" && ordered != "") {
+            printf "%s|%s\n", chosen_rtt, ordered
+        }
+    }'
+}
+
 # Pure TCP handshake latency & packet loss probe across N samples (IPv4 or IPv6)
 # Args: <stack: 4|6> <host> <port> <count>
 # Output: avg_ms|loss_pct
@@ -13175,6 +13704,16 @@ probe_host_latency() {
             exit
         }' <<<"$p_out")
         if [[ -n "$avg" && "${loss:-100}" != "100" ]]; then
+            # Cross-verify non-zero ICMP packet loss against TCP handshakes to filter out
+            # router/edge ICMP CoPP rate-limiting (e.g. Leaseweb speedtest nodes policing 150ms ping bursts).
+            if [[ "${loss:-0}" =~ ^[0-9]+$ ]] && ((loss > 0)); then
+                local tcp_chk="" tcp_avg="" tcp_loss=""
+                tcp_chk=$(probe_tcp_latency_stack "$fam" "$host" "$tcp_port" "$count")
+                IFS='|' read -r tcp_avg tcp_loss <<<"$tcp_chk"
+                if [[ -n "$tcp_avg" && "$tcp_loss" =~ ^[0-9]+$ ]] && ((tcp_loss < loss)); then
+                    loss="$tcp_loss"
+                fi
+            fi
             printf '%s|%s\n' "$avg" "${loss:-0}"
             return 0
         fi
@@ -14327,31 +14866,36 @@ run_module_network() {
             local fam="$1" key="$2" cn_n="$3" en_n="$4" shuf_eps="$5" out_f="$6"
             local -a eps_arr=()
             IFS=';' read -r -a eps_arr <<<"$shuf_eps"
-            local ep eh elo ehi emid rtt="" ok_ep="" rest_eps=""
-            for ep in "${eps_arr[@]}"; do
+            local e_idx ep
+            for e_idx in "${!eps_arr[@]}"; do
+                ep="${eps_arr[$e_idx]}"
                 [[ -z "$ep" ]] && continue
-                if [[ -z "$ok_ep" ]]; then
+                (
+                    local eh="" elo="" ehi="" emid="" ertt=""
                     IFS=':' read -r eh elo ehi _ <<<"$ep"
-                    rtt=$(probe_tcp_port_ms "$eh" "$elo" "$fam" || true)
-                    if [[ -z "$rtt" && -n "$ehi" && "$ehi" != "$elo" ]]; then
+                    ertt=$(probe_tcp_port_ms "$eh" "$elo" "$fam" || true)
+                    if [[ -z "$ertt" && -n "$ehi" && "$ehi" != "$elo" ]]; then
                         if [[ "$elo" =~ ^[0-9]+$ && "$ehi" =~ ^[0-9]+$ ]] && ((ehi > elo + 1)); then
                             emid=$(((elo + ehi) / 2))
-                            rtt=$(probe_tcp_port_ms "$eh" "$emid" "$fam" || true)
+                            ertt=$(probe_tcp_port_ms "$eh" "$emid" "$fam" || true)
                         fi
-                        [[ -z "$rtt" ]] && rtt=$(probe_tcp_port_ms "$eh" "$ehi" "$fam" || true)
+                        [[ -z "$ertt" ]] && ertt=$(probe_tcp_port_ms "$eh" "$ehi" "$fam" || true)
                     fi
-                    if [[ -n "$rtt" ]]; then
-                        ok_ep="$ep"
-                    else
-                        rest_eps+="${rest_eps:+;}${ep}"
-                    fi
-                else
-                    rest_eps+="${rest_eps:+;}${ep}"
-                fi
+                    printf '%d|%s|%s\n' "$e_idx" "$ertt" "$ep" >"${out_f}.p${e_idx}"
+                ) &
             done
-            if [[ -n "$rtt" && -n "$ok_ep" ]]; then
-                local ordered="${ok_ep}${rest_eps:+;$rest_eps}"
-                LC_ALL=C printf '%09.2f|%s|%s|%s|%s\n' "$rtt" "$key" "$cn_n" "$en_n" "$ordered" >"$out_f"
+            wait
+
+            local rank_line="" best_rtt="" ordered=""
+            if compgen -G "${out_f}.p*" >/dev/null 2>&1; then
+                rank_line=$(cat "${out_f}".p* 2>/dev/null | order_hub_endpoints_by_rtt)
+                rm -f "${out_f}".p* 2>/dev/null || true
+            fi
+            if [[ -n "$rank_line" ]]; then
+                IFS='|' read -r best_rtt ordered <<<"$rank_line"
+                if [[ -n "$best_rtt" && -n "$ordered" ]]; then
+                    LC_ALL=C printf '%09.2f|%s|%s|%s|%s\n' "$best_rtt" "$key" "$cn_n" "$en_n" "$ordered" >"$out_f"
+                fi
             fi
         }
 
@@ -14760,18 +15304,6 @@ run_module_network() {
             fi
 
             # 1) Nearest IPv4 & IPv6 Multi-Thread (8T) Rows
-            _fmt_retr_num() {
-                local r="${1:--}"
-                if [[ "$r" =~ ^[0-9]+$ ]]; then
-                    awk -v x="$r" 'BEGIN {
-                        if (x >= 1000000) printf "%.2fM", x / 1000000.0
-                        else if (x >= 100000) printf "%.0fk", x / 1000.0
-                        else printf "%d", x
-                    }'
-                else
-                    printf '%s' "$r"
-                fi
-            }
             _print_peak_row() {
                 local plbl="$1" pmode="$2" pup="$3" pdn="$4" pms="$5" pretr="$6"
                 local pk_loc pms_s
@@ -14783,7 +15315,7 @@ run_module_network() {
                     "$(pad_cols_left "$(fmt_mbps "$pup")" 12)" \
                     "$(pad_cols_left "$(fmt_mbps "$pdn")" 12)" \
                     "$(pad_cols_left "$pms_s" 8)" \
-                    "$(pad_cols_left "$(_fmt_retr_num "${pretr:--}")" 9)"
+                    "$(pad_cols_left "$(fmt_retr_num "${pretr:--}")" 9)"
             }
             if [[ -n "$peak4_up" || -n "$peak6_up" ]]; then
                 [[ -n "$peak4_up" ]] && _print_peak_row "$peak4_lbl" "IPv4 8T" "$peak4_up" "$peak4_dn" "$peak4_ms" "$peak4_retr"
@@ -14807,7 +15339,7 @@ run_module_network() {
                         "$(pad_cols_left "$(fmt_mbps "$sup")" 12)" \
                         "$(pad_cols_left "$(fmt_mbps "$sdn")" 12)" \
                         "$(pad_cols_left "$ms_d" 8)" \
-                        "$(pad_cols_left "$(_fmt_retr_num "${sret:--}")" 9)"
+                        "$(pad_cols_left "$(fmt_retr_num "${sret:--}")" 9)"
                 done <"$dir/st_global.list"
             fi
         fi
@@ -15135,15 +15667,15 @@ run_module_network() {
         if [[ -s "$dir/st_global.list" || -n "$peak4_up" || -n "$peak6_up" ]]; then
             printf "| Location | Mode | ↑ Send | ↓ Recv | Latency | Retr |\n| :--- | :---: | :---: | :---: | :---: | :---: |\n"
             [[ -n "$peak4_up" ]] && printf "| **%s** | \`IPv4 8T\` | **%s** | **%s** | \`%s\` | \`%s\` |\n" \
-                "$peak4_lbl" "$(fmt_mbps "$peak4_up")" "$(fmt_mbps "$peak4_dn")" "$(fmt_lat_ms "$peak4_ms")" "$peak4_retr"
+                "$peak4_lbl" "$(fmt_mbps "$peak4_up")" "$(fmt_mbps "$peak4_dn")" "$(fmt_lat_ms "$peak4_ms")" "$(fmt_retr_num "$peak4_retr")"
             [[ -n "$peak6_up" ]] && printf "| **%s** | \`IPv6 8T\` | **%s** | **%s** | \`%s\` | \`%s\` |\n" \
-                "$peak6_lbl" "$(fmt_mbps "$peak6_up")" "$(fmt_mbps "$peak6_dn")" "$(fmt_lat_ms "$peak6_ms")" "$peak6_retr"
+                "$peak6_lbl" "$(fmt_mbps "$peak6_up")" "$(fmt_mbps "$peak6_dn")" "$(fmt_lat_ms "$peak6_ms")" "$(fmt_retr_num "$peak6_retr")"
             if [[ -s "$dir/st_global.list" ]]; then
                 local sn sup sdn sms srt
                 while IFS='|' read -r sn sup sdn sms srt; do
                     [[ -z "$sn" ]] && continue
                     printf "| %s | \`1T\` | **%s** | **%s** | \`%s\` | \`%s\` |\n" \
-                        "$sn" "$(fmt_mbps "$sup")" "$(fmt_mbps "$sdn")" "$(fmt_lat_ms "$sms")" "$srt"
+                        "$sn" "$(fmt_mbps "$sup")" "$(fmt_mbps "$sdn")" "$(fmt_lat_ms "$sms")" "$(fmt_retr_num "$srt")"
                 done <"$dir/st_global.list"
             fi
             printf "\n"

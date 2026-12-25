@@ -291,17 +291,142 @@ cleanup_all() {
 trap 'cleanup_all' EXIT
 trap 'cleanup_all; exit 130' INT TERM HUP
 
+# Detect live terminal column width on stderr / controlling TTY (0 if unknown)
+_detect_tty_cols() {
+    local sz="" cols=""
+    if sz=$(stty size <&2 2>/dev/null); then
+        read -r _ cols <<<"$sz"
+        if [[ "$cols" =~ ^[0-9]+$ ]] && ((cols > 0)); then
+            printf '%s' "$cols"
+            return 0
+        fi
+    fi
+    if [[ -r /dev/tty ]] && sz=$(stty size </dev/tty 2>/dev/null); then
+        read -r _ cols <<<"$sz"
+        if [[ "$cols" =~ ^[0-9]+$ ]] && ((cols > 0)); then
+            printf '%s' "$cols"
+            return 0
+        fi
+    fi
+    if [[ "${COLUMNS:-}" =~ ^[0-9]+$ ]] && ((COLUMNS > 0)); then
+        printf '%s' "$COLUMNS"
+        return 0
+    fi
+    printf '0'
+}
+
+# Fit "[tag]# msg" strictly inside max_cols display columns (CJK-aware, UTF-8 boundary safe)
+# Prevents narrow SSH / mobile terminals (e.g. 40 cols) from auto-wrapping spinner frames onto new lines.
+_fit_spinner_prefix() {
+    local raw_prefix="$1" max_cols="${2:-0}"
+    if ! [[ "$max_cols" =~ ^[0-9]+$ ]] || ((max_cols <= 0)); then
+        printf '%s' "$raw_prefix"
+        return 0
+    fi
+    LC_ALL=C awk -v MAXW="$max_cols" '
+    BEGIN {
+        for (i = 1; i < 256; i++) ord[sprintf("%c", i)] = i
+    }
+    function char_step(s, idx, slen,   b1, b2, b3) {
+        b1 = ord[substr(s, idx, 1)] + 0
+        if (b1 < 32 || b1 == 127) { STEP_LEN = 1; STEP_W = 0; return }
+        if (b1 < 128) { STEP_LEN = 1; STEP_W = 1; return }
+        if (b1 >= 192 && b1 < 224) {
+            STEP_LEN = (idx + 1 <= slen ? 2 : 1)
+            b2 = (STEP_LEN == 2 ? ord[substr(s, idx + 1, 1)] + 0 : 0)
+            STEP_W = (b1 == 204 || (b1 == 205 && b2 < 176)) ? 0 : 1
+            return
+        }
+        if (b1 >= 224 && b1 < 240) {
+            if (idx + 2 > slen) { STEP_LEN = 1; STEP_W = 1; return }
+            STEP_LEN = 3
+            b2 = ord[substr(s, idx + 1, 1)] + 0
+            b3 = ord[substr(s, idx + 2, 1)] + 0
+            if ((b1 == 226 && b2 == 128 && b3 >= 139 && b3 <= 143) ||
+                (b1 == 239 && b2 == 184 && b3 <= 143) ||
+                (b1 == 239 && b2 == 187 && b3 == 191)) { STEP_W = 0; return }
+            if ((b1 == 225 && (b2 == 132 || (b2 == 133 && b3 <= 159))) ||
+                (b1 == 226 && b2 >= 186) ||
+                (b1 >= 227 && b1 <= 233) ||
+                (b1 == 234 && (b2 <= 147 || b2 >= 176)) ||
+                (b1 >= 235 && b1 <= 236) ||
+                (b1 == 237 && b2 <= 158) ||
+                (b1 == 239 && ((b2 >= 164 && b2 <= 171) ||
+                               (b2 == 184 && b3 >= 144) ||
+                               (b2 == 185 && b3 <= 175) ||
+                               (b2 == 188 && b3 >= 129) ||
+                               (b2 == 189 && b3 <= 160) ||
+                               (b2 == 191 && b3 >= 160 && b3 <= 166)))) {
+                STEP_W = 2; return
+            }
+            STEP_W = 1; return
+        }
+        if (b1 >= 240) {
+            STEP_LEN = (idx + 3 <= slen ? 4 : 1)
+            STEP_W = 2; return
+        }
+        STEP_LEN = 1; STEP_W = 1
+    }
+    {
+        s = $0
+        slen = length(s)
+        idx = 1; tot = 0; n = 0
+        while (idx <= slen) {
+            char_step(s, idx, slen)
+            n++
+            c_str[n] = substr(s, idx, STEP_LEN)
+            c_w[n] = STEP_W
+            tot += STEP_W
+            idx += STEP_LEN
+        }
+        if (tot <= MAXW) {
+            printf "%s", s
+            exit
+        }
+        if (MAXW <= 2) {
+            printf "%s", substr("..", 1, (MAXW > 0 ? MAXW : 0))
+            exit
+        }
+        lim = MAXW - 2
+        cur = 0; out = ""
+        for (k = 1; k <= n; k++) {
+            if (cur + c_w[k] > lim) break
+            out = out c_str[k]
+            cur += c_w[k]
+        }
+        printf "%s..", out
+        exit
+    }' <<<"$raw_prefix"
+}
+
 start_spinner() {
     local tag_label="$1" msg="$2" pct="$3"
     stop_spinner
     [[ $MODE_JSON -eq 1 || ! -t 2 ]] && return 0
     (
+        trap 'exit 0' TERM INT HUP
         local frames=("⠋" "⠙" "⠹" "⠸" "⠼" "⠴" "⠦" "⠧" "⠇" "⠏")
-        local idx=0
+        local idx=0 tick=0 cols=0 last_cols=-1
+        local raw_pfx="[${tag_label}]# ${msg}" fit_pfx="[${tag_label}]# ${msg}"
+        local sfx_reserve=8
         while kill -0 "$MAIN_PID" 2>/dev/null; do
-            printf "\r${Font_LineClear}${Font_Cyan}${Font_B}[%s]# %s ${frames[idx]} %02d%%${Font_Suffix}" \
-                "$tag_label" "$msg" "$pct" >&2
+            if ((tick % 10 == 0)); then
+                cols=$(_detect_tty_cols)
+                if [[ "$cols" != "$last_cols" ]]; then
+                    last_cols="$cols"
+                    if [[ "$cols" =~ ^[0-9]+$ ]] && ((cols > 0)); then
+                        local max_pfx=$((cols - sfx_reserve))
+                        ((max_pfx < 4)) && max_pfx=4
+                        fit_pfx=$(_fit_spinner_prefix "$raw_pfx" "$max_pfx")
+                    else
+                        fit_pfx="$raw_pfx"
+                    fi
+                fi
+            fi
+            printf "\r\033[?7l${Font_LineClear}${Font_Cyan}${Font_B}%s ${frames[idx]} %02d%%${Font_Suffix}\033[?7h" \
+                "$fit_pfx" "$pct" >&2
             idx=$(((idx + 1) % 10))
+            tick=$((tick + 1))
             sleep 0.1 2>/dev/null || sleep 1
         done
     ) &
@@ -312,9 +437,13 @@ start_spinner() {
 stop_spinner() {
     if [[ -n "$SPINNER_PID" ]]; then
         kill "$SPINNER_PID" 2>/dev/null || true
-        wait "$SPINNER_PID" 2>/dev/null || true
+        local _sp_w=0
+        while kill -0 "$SPINNER_PID" 2>/dev/null && ((_sp_w < 15)); do
+            sleep 0.02 2>/dev/null || break
+            _sp_w=$((_sp_w + 1))
+        done
         SPINNER_PID=""
-        [[ $MODE_JSON -eq 0 && -t 2 ]] && printf "\r${Font_LineClear}" >&2
+        [[ $MODE_JSON -eq 0 && -t 2 ]] && printf "\r${Font_LineClear}\033[?7h" >&2
     fi
 }
 

@@ -47,6 +47,106 @@ fmt_lat_ms() {
     }'
 }
 
+# Format TCP retransmit count compactly and uniformly (<10k exact, 10k..99.9k -> xx.xk, >=100k -> xxxk, >=1M -> x.xxM)
+fmt_retr_num() {
+    local r="${1:--}"
+    if [[ "$r" =~ ^[0-9]+$ ]]; then
+        LC_ALL=C awk -v x="$r" 'BEGIN {
+            if (x >= 1000000) printf "%.2fM", x / 1000000.0
+            else if (x >= 100000) printf "%.0fk", x / 1000.0
+            else if (x >= 10000) printf "%.1fk", x / 1000.0
+            else printf "%d", x
+        }'
+    else
+        printf '%s' "$r"
+    fi
+}
+
+# Order already-shuffled candidate endpoints of a single city hub by measured RTT:
+# Keeps all low-RTT local-tier endpoints (within min_rtt + 2.5ms and 1.5x*min_rtt + 1.0ms)
+# in their incoming shuffled order for load spreading, pushes tromboning/detour endpoints
+# (e.g. Leaseweb London routing via Amsterdam at 8ms vs local London 1.2ms) behind them sorted by RTT,
+# and appends unreached endpoints as last-resort fallbacks.
+# Stdin lines: idx|rtt_or_empty|endpoint_spec
+# Output: chosen_rtt|ordered_endpoints_spec (empty if 0 endpoints reachable)
+order_hub_endpoints_by_rtt() {
+    LC_ALL=C awk -F'|' '
+    NF >= 3 {
+        idx = $1 + 0
+        rtt = $2
+        ep = $3
+        for (k = 4; k <= NF; k++) ep = ep "|" $k
+        n++
+        a_idx[n] = idx
+        a_ep[n] = ep
+        if (rtt ~ /^[0-9]+(\.[0-9]+)?$/ && rtt + 0 > 0) {
+            v = rtt + 0
+            a_ok[n] = 1
+            a_rtt[n] = v
+            a_rtts[n] = rtt
+            if (!has_ok || v < min_rtt) {
+                min_rtt = v
+                has_ok = 1
+            }
+        } else {
+            a_ok[n] = 0
+            a_rtt[n] = 999999
+        }
+    }
+    END {
+        if (!has_ok) exit
+        # Preserve incoming shuffled index order first
+        for (i = 1; i <= n; i++) {
+            for (j = i + 1; j <= n; j++) {
+                if (a_idx[j] < a_idx[i]) {
+                    t = a_idx[i]; a_idx[i] = a_idx[j]; a_idx[j] = t
+                    t = a_ep[i];  a_ep[i]  = a_ep[j];  a_ep[j]  = t
+                    t = a_ok[i];  a_ok[i]  = a_ok[j];  a_ok[j]  = t
+                    t = a_rtt[i]; a_rtt[i] = a_rtt[j]; a_rtt[j] = t
+                    t = a_rtts[i]; a_rtts[i] = a_rtts[j]; a_rtts[j] = t
+                }
+            }
+        }
+        lim1 = min_rtt + 2.5
+        lim2 = min_rtt * 1.5 + 1.0
+        thresh = (lim1 < lim2 ? lim1 : lim2)
+
+        chosen_rtt = ""
+        ordered = ""
+        n2 = 0
+        for (i = 1; i <= n; i++) {
+            if (a_ok[i] && a_rtt[i] <= thresh) {
+                if (chosen_rtt == "") chosen_rtt = a_rtts[i]
+                ordered = (ordered == "" ? a_ep[i] : ordered ";" a_ep[i])
+            } else if (a_ok[i]) {
+                n2++
+                b_rtt[n2] = a_rtt[i]
+                b_rtts[n2] = a_rtts[i]
+                b_ep[n2] = a_ep[i]
+            }
+        }
+        for (i = 1; i <= n2; i++) {
+            for (j = i + 1; j <= n2; j++) {
+                if (b_rtt[j] < b_rtt[i]) {
+                    t = b_rtt[i];  b_rtt[i]  = b_rtt[j];  b_rtt[j]  = t
+                    t = b_rtts[i]; b_rtts[i] = b_rtts[j]; b_rtts[j] = t
+                    t = b_ep[i];   b_ep[i]   = b_ep[j];   b_ep[j]   = t
+                }
+            }
+            if (chosen_rtt == "") chosen_rtt = b_rtts[i]
+            ordered = (ordered == "" ? b_ep[i] : ordered ";" b_ep[i])
+        }
+        for (i = 1; i <= n; i++) {
+            if (!a_ok[i]) {
+                ordered = (ordered == "" ? a_ep[i] : ordered ";" a_ep[i])
+            }
+        }
+        if (chosen_rtt != "" && ordered != "") {
+            printf "%s|%s\n", chosen_rtt, ordered
+        }
+    }'
+}
+
 # Pure TCP handshake latency & packet loss probe across N samples (IPv4 or IPv6)
 # Args: <stack: 4|6> <host> <port> <count>
 # Output: avg_ms|loss_pct
@@ -147,6 +247,16 @@ probe_host_latency() {
             exit
         }' <<<"$p_out")
         if [[ -n "$avg" && "${loss:-100}" != "100" ]]; then
+            # Cross-verify non-zero ICMP packet loss against TCP handshakes to filter out
+            # router/edge ICMP CoPP rate-limiting (e.g. Leaseweb speedtest nodes policing 150ms ping bursts).
+            if [[ "${loss:-0}" =~ ^[0-9]+$ ]] && ((loss > 0)); then
+                local tcp_chk="" tcp_avg="" tcp_loss=""
+                tcp_chk=$(probe_tcp_latency_stack "$fam" "$host" "$tcp_port" "$count")
+                IFS='|' read -r tcp_avg tcp_loss <<<"$tcp_chk"
+                if [[ -n "$tcp_avg" && "$tcp_loss" =~ ^[0-9]+$ ]] && ((tcp_loss < loss)); then
+                    loss="$tcp_loss"
+                fi
+            fi
             printf '%s|%s\n' "$avg" "${loss:-0}"
             return 0
         fi
@@ -1299,31 +1409,36 @@ run_module_network() {
             local fam="$1" key="$2" cn_n="$3" en_n="$4" shuf_eps="$5" out_f="$6"
             local -a eps_arr=()
             IFS=';' read -r -a eps_arr <<<"$shuf_eps"
-            local ep eh elo ehi emid rtt="" ok_ep="" rest_eps=""
-            for ep in "${eps_arr[@]}"; do
+            local e_idx ep
+            for e_idx in "${!eps_arr[@]}"; do
+                ep="${eps_arr[$e_idx]}"
                 [[ -z "$ep" ]] && continue
-                if [[ -z "$ok_ep" ]]; then
+                (
+                    local eh="" elo="" ehi="" emid="" ertt=""
                     IFS=':' read -r eh elo ehi _ <<<"$ep"
-                    rtt=$(probe_tcp_port_ms "$eh" "$elo" "$fam" || true)
-                    if [[ -z "$rtt" && -n "$ehi" && "$ehi" != "$elo" ]]; then
+                    ertt=$(probe_tcp_port_ms "$eh" "$elo" "$fam" || true)
+                    if [[ -z "$ertt" && -n "$ehi" && "$ehi" != "$elo" ]]; then
                         if [[ "$elo" =~ ^[0-9]+$ && "$ehi" =~ ^[0-9]+$ ]] && ((ehi > elo + 1)); then
                             emid=$(((elo + ehi) / 2))
-                            rtt=$(probe_tcp_port_ms "$eh" "$emid" "$fam" || true)
+                            ertt=$(probe_tcp_port_ms "$eh" "$emid" "$fam" || true)
                         fi
-                        [[ -z "$rtt" ]] && rtt=$(probe_tcp_port_ms "$eh" "$ehi" "$fam" || true)
+                        [[ -z "$ertt" ]] && ertt=$(probe_tcp_port_ms "$eh" "$ehi" "$fam" || true)
                     fi
-                    if [[ -n "$rtt" ]]; then
-                        ok_ep="$ep"
-                    else
-                        rest_eps+="${rest_eps:+;}${ep}"
-                    fi
-                else
-                    rest_eps+="${rest_eps:+;}${ep}"
-                fi
+                    printf '%d|%s|%s\n' "$e_idx" "$ertt" "$ep" >"${out_f}.p${e_idx}"
+                ) &
             done
-            if [[ -n "$rtt" && -n "$ok_ep" ]]; then
-                local ordered="${ok_ep}${rest_eps:+;$rest_eps}"
-                LC_ALL=C printf '%09.2f|%s|%s|%s|%s\n' "$rtt" "$key" "$cn_n" "$en_n" "$ordered" >"$out_f"
+            wait
+
+            local rank_line="" best_rtt="" ordered=""
+            if compgen -G "${out_f}.p*" >/dev/null 2>&1; then
+                rank_line=$(cat "${out_f}".p* 2>/dev/null | order_hub_endpoints_by_rtt)
+                rm -f "${out_f}".p* 2>/dev/null || true
+            fi
+            if [[ -n "$rank_line" ]]; then
+                IFS='|' read -r best_rtt ordered <<<"$rank_line"
+                if [[ -n "$best_rtt" && -n "$ordered" ]]; then
+                    LC_ALL=C printf '%09.2f|%s|%s|%s|%s\n' "$best_rtt" "$key" "$cn_n" "$en_n" "$ordered" >"$out_f"
+                fi
             fi
         }
 
@@ -1732,18 +1847,6 @@ run_module_network() {
             fi
 
             # 1) Nearest IPv4 & IPv6 Multi-Thread (8T) Rows
-            _fmt_retr_num() {
-                local r="${1:--}"
-                if [[ "$r" =~ ^[0-9]+$ ]]; then
-                    awk -v x="$r" 'BEGIN {
-                        if (x >= 1000000) printf "%.2fM", x / 1000000.0
-                        else if (x >= 100000) printf "%.0fk", x / 1000.0
-                        else printf "%d", x
-                    }'
-                else
-                    printf '%s' "$r"
-                fi
-            }
             _print_peak_row() {
                 local plbl="$1" pmode="$2" pup="$3" pdn="$4" pms="$5" pretr="$6"
                 local pk_loc pms_s
@@ -1755,7 +1858,7 @@ run_module_network() {
                     "$(pad_cols_left "$(fmt_mbps "$pup")" 12)" \
                     "$(pad_cols_left "$(fmt_mbps "$pdn")" 12)" \
                     "$(pad_cols_left "$pms_s" 8)" \
-                    "$(pad_cols_left "$(_fmt_retr_num "${pretr:--}")" 9)"
+                    "$(pad_cols_left "$(fmt_retr_num "${pretr:--}")" 9)"
             }
             if [[ -n "$peak4_up" || -n "$peak6_up" ]]; then
                 [[ -n "$peak4_up" ]] && _print_peak_row "$peak4_lbl" "IPv4 8T" "$peak4_up" "$peak4_dn" "$peak4_ms" "$peak4_retr"
@@ -1779,7 +1882,7 @@ run_module_network() {
                         "$(pad_cols_left "$(fmt_mbps "$sup")" 12)" \
                         "$(pad_cols_left "$(fmt_mbps "$sdn")" 12)" \
                         "$(pad_cols_left "$ms_d" 8)" \
-                        "$(pad_cols_left "$(_fmt_retr_num "${sret:--}")" 9)"
+                        "$(pad_cols_left "$(fmt_retr_num "${sret:--}")" 9)"
                 done <"$dir/st_global.list"
             fi
         fi
@@ -2107,15 +2210,15 @@ run_module_network() {
         if [[ -s "$dir/st_global.list" || -n "$peak4_up" || -n "$peak6_up" ]]; then
             printf "| Location | Mode | ↑ Send | ↓ Recv | Latency | Retr |\n| :--- | :---: | :---: | :---: | :---: | :---: |\n"
             [[ -n "$peak4_up" ]] && printf "| **%s** | \`IPv4 8T\` | **%s** | **%s** | \`%s\` | \`%s\` |\n" \
-                "$peak4_lbl" "$(fmt_mbps "$peak4_up")" "$(fmt_mbps "$peak4_dn")" "$(fmt_lat_ms "$peak4_ms")" "$peak4_retr"
+                "$peak4_lbl" "$(fmt_mbps "$peak4_up")" "$(fmt_mbps "$peak4_dn")" "$(fmt_lat_ms "$peak4_ms")" "$(fmt_retr_num "$peak4_retr")"
             [[ -n "$peak6_up" ]] && printf "| **%s** | \`IPv6 8T\` | **%s** | **%s** | \`%s\` | \`%s\` |\n" \
-                "$peak6_lbl" "$(fmt_mbps "$peak6_up")" "$(fmt_mbps "$peak6_dn")" "$(fmt_lat_ms "$peak6_ms")" "$peak6_retr"
+                "$peak6_lbl" "$(fmt_mbps "$peak6_up")" "$(fmt_mbps "$peak6_dn")" "$(fmt_lat_ms "$peak6_ms")" "$(fmt_retr_num "$peak6_retr")"
             if [[ -s "$dir/st_global.list" ]]; then
                 local sn sup sdn sms srt
                 while IFS='|' read -r sn sup sdn sms srt; do
                     [[ -z "$sn" ]] && continue
                     printf "| %s | \`1T\` | **%s** | **%s** | \`%s\` | \`%s\` |\n" \
-                        "$sn" "$(fmt_mbps "$sup")" "$(fmt_mbps "$sdn")" "$(fmt_lat_ms "$sms")" "$srt"
+                        "$sn" "$(fmt_mbps "$sup")" "$(fmt_mbps "$sdn")" "$(fmt_lat_ms "$sms")" "$(fmt_retr_num "$srt")"
                 done <"$dir/st_global.list"
             fi
             printf "\n"

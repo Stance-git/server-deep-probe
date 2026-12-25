@@ -2553,6 +2553,76 @@ resolve_cpu_native_spec() {
 # Full Module 1 Runner: Hardware + Dedicated SMART + Memory + FIO + GB5
 # Generates Terminal Output, Lossless Dark-Card PNG #1, HW_JSON & HW_MD_SECTION
 # ==============================================================================
+# Normalize L3 cache string on VMs where hypervisors (QEMU/KVM/Proxmox) expose each vCPU
+# as a separate 1-core virtual socket (Socket(s)=N, Core(s) per socket=1) and duplicate the
+# host package L3 cache across all N virtual sockets (e.g. Ryzen 9950X 64 MiB * 16 = "1 GiB (16 instances)").
+# Never divides bare-metal multi-socket servers or single-socket multi-CCD VMs.
+normalize_vm_l3_cache() {
+    local raw_l3="$1" is_ded="${2:-0}" spc="${3:-1}" cps="${4:-1}" sys_idx3_raw="${5:-}"
+    local clean_l3
+    clean_l3=$(LC_ALL=C awk '{
+        s = $0
+        gsub(/^[ \t]+|\([^)]*\)/, "", s)
+        gsub(/[ \t]+$/, "", s)
+        print s
+    }' <<<"$raw_l3")
+    if [[ -z "$clean_l3" ]] || [[ "$is_ded" == "1" ]] || ! [[ "$spc" =~ ^[0-9]+$ ]] || ((spc <= 1)); then
+        printf '%s' "$clean_l3"
+        return 0
+    fi
+    [[ "$cps" =~ ^[0-9]+$ ]] || cps=1
+    LC_ALL=C awk -v RAW="$raw_l3" -v CLEAN="$clean_l3" -v SPC="$spc" -v CPS="$cps" -v SYS3="$sys_idx3_raw" '
+    function to_kib(str,   val, u) {
+        if (match(str, /^[ \t]*[0-9]+(\.[0-9]+)?/)) {
+            val = substr(str, RSTART, RLENGTH) + 0
+            u = tolower(substr(str, RSTART + RLENGTH))
+            gsub(/^[ \t]+|[ \t]+$/, "", u)
+            if (u ~ /^g/) return val * 1048576.0
+            if (u ~ /^m/) return val * 1024.0
+            if (u ~ /^k/ || u == "") return val
+            if (u ~ /^b/) return val / 1024.0
+        }
+        return 0
+    }
+    function fmt_kib(k,   m, g) {
+        if (k >= 1048576 && (k % 1048576 == 0)) return sprintf("%d GiB", k / 1048576)
+        if (k >= 1048576) {
+            g = k / 1048576.0
+            return (int(g * 10 + 0.5) % 10 == 0) ? sprintf("%.0f GiB", g) : sprintf("%.1f GiB", g)
+        }
+        if (k >= 1024) {
+            m = k / 1024.0
+            return (int(m * 10 + 0.5) % 10 == 0) ? sprintf("%.0f MiB", m) : sprintf("%.1f MiB", m)
+        }
+        return sprintf("%.0f KiB", k)
+    }
+    BEGIN {
+        inst = 0
+        if (match(RAW, /\([0-9]+[ \t]+instances?\)/)) {
+            s_in = substr(RAW, RSTART + 1, RLENGTH - 2)
+            sub(/[ \t]+.*/, "", s_in)
+            inst = s_in + 0
+        }
+        tot_k = to_kib(CLEAN)
+        sys_k = to_kib(SYS3)
+        if (tot_k <= 0) { printf "%s", CLEAN; exit }
+
+        divide_n = 0
+        if (inst > 1 && inst == SPC && CPS <= 2 && (tot_k / inst) >= 4096) {
+            divide_n = inst
+        } else if (inst == 0 && CPS == 1 && sys_k >= 4096 && int((tot_k / sys_k) + 0.5) == SPC) {
+            divide_n = SPC
+        }
+
+        if (divide_n > 1) {
+            per_k = int((tot_k / divide_n) + 0.5)
+            printf "%s", fmt_kib(per_k)
+        } else {
+            printf "%s", CLEAN
+        }
+    }'
+}
+
 run_module_hardware() {
     local dir="$WORK_ROOT/mod_hw"
     mkdir -p "$dir"
@@ -2626,8 +2696,12 @@ run_module_hardware() {
         fi
         cpu_max_mhz=$(awk -F: '/^CPU max MHz:/ {gsub(/^[ \t]+|[ \t]+$/, "", $2); printf "%.0f", $2; exit}' <<<"$lsc")
         cpu_mhz=$(awk -F: '/^CPU MHz:/ {gsub(/^[ \t]+|[ \t]+$/, "", $2); printf "%.0f", $2; exit}' <<<"$lsc")
+        local raw_l3_line="" sys_idx3_sz=""
         l2_cache=$(awk -F: '/^L2 cache:/ {gsub(/^[ \t]+|\([^)]*\)/, "", $2); gsub(/[ \t]+$/, "", $2); print $2; exit}' <<<"$lsc")
-        l3_cache=$(awk -F: '/^L3 cache:/ {gsub(/^[ \t]+|\([^)]*\)/, "", $2); gsub(/[ \t]+$/, "", $2); print $2; exit}' <<<"$lsc")
+        raw_l3_line=$(awk -F: '/^L3 cache:/ {sub(/^[^:]+:[ \t]*/, "", $0); print $0; exit}' <<<"$lsc")
+        [[ -r /sys/devices/system/cpu/cpu0/cache/index3/size ]] && \
+            sys_idx3_sz=$(cat /sys/devices/system/cpu/cpu0/cache/index3/size 2>/dev/null || true)
+        [[ -n "$raw_l3_line" ]] && l3_cache=$(normalize_vm_l3_cache "$raw_l3_line" "$is_dedicated" "${spc:-1}" "${cps:-1}" "$sys_idx3_sz")
         cpu_flags=$(awk -F: '/^Flags:/ {print tolower($2); exit}' <<<"$lsc")
     fi
     if [[ -r /proc/cpuinfo ]]; then

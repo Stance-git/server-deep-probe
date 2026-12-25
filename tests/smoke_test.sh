@@ -40,6 +40,10 @@ if grep -qF "check.place" "$TARGET" "$SCRIPT_DIR"/src/*.sh; then
     echo "FAIL: Found forbidden third-party endpoint check.place in $SCRIPT_DIR!" >&2
     exit 1
 fi
+if grep -qiE "duckduckgo|DuckGo|w_ddg" "$TARGET" "$SCRIPT_DIR"/src/*.sh "$SCRIPT_DIR/README.md" "$SCRIPT_DIR/README_EN.md"; then
+    echo "FAIL: Found residual DuckDuckGo/DuckGo reference in $SCRIPT_DIR!" >&2
+    exit 1
+fi
 if grep -v 'user:pass@host:port' "$TARGET" | grep -qE 'socks5h?://[^ "<>]+@|(ghp_|gho_|github_pat_)[A-Za-z0-9_]+'; then
     echo "FAIL: Found hardcoded credentials or token in $TARGET!" >&2
     exit 1
@@ -402,6 +406,97 @@ tie_ptr=$(resolve_consensus_geo_tuple "US" "vm-mci-01.advinservers.com" "" "cn" 
 [[ "$(compute_adaptive_fio_size_mb 31457280 0 45   4194304 1)" == "256"  ]] || { echo "FAIL: hidden stone-disk mother -> 256MiB"; exit 1; }
 [[ "$(compute_adaptive_fio_size_mb 31457280 0 220  4194304 1)" == "2048" ]] || { echo "FAIL: mid-speed SATA/cloud SSD -> 2048MiB"; exit 1; }
 [[ "$(fmt_fio_size_mb 8192)" == "8.0GiB" && "$(fmt_fio_size_mb 512)" == "512MiB" ]] || { echo "FAIL: fmt_fio_size_mb"; exit 1; }
+
+# Verify Google Search & Cloudflare WAF passive classifiers and quorum logic
+TMP_WH=$(mktemp)
+TMP_WB=$(mktemp)
+
+# 1. Proxy CONNECT multi-block header stripping + SearchGuard enablejs 200 with <html lang="en-GB">
+printf "HTTP/1.1 200 Connection established\r\nLocation: http://evil-proxy.local/sorry/\r\n\r\nHTTP/2 200 \r\nserver: gws\r\n\r\n" >"$TMP_WH"
+printf "<!DOCTYPE html><html lang=\"en-GB\"><head><title>Google Search</title></head><body><meta content=\"0;url=/httpservice/retry/enablejs?sei=abc\" http-equiv=\"refresh\"></body></html>" >"$TMP_WB"
+[[ "$(classify_google_web_response "200" "$TMP_WH" "$TMP_WB")" == "pass|GB|http_200" ]] || { echo "FAIL: Google enablejs en-GB"; exit 1; }
+
+# 2. Normal 200 Google page whose JS bundle mentions indexOf("/sorry/index") must NOT false-positive as captcha
+printf "HTTP/2 200 \r\nserver: gws\r\n\r\n" >"$TMP_WH"
+printf "<html><head><title>Google</title><script>if(a.pathname.indexOf(\"/sorry/index\")>-1)reload();</script></head><body><div class=\"uU7dJb O3yKUb\">United States</div></body></html>" >"$TMP_WB"
+[[ "$(classify_google_web_response "200" "$TMP_WH" "$TMP_WB")" == "pass|US|http_200" ]] || { echo "FAIL: Google JS /sorry/index false-positive guard"; exit 1; }
+
+# 3. Google /sorry/ 302 redirect, 429 & captcha-form DOM
+printf "HTTP/2 302 \r\nlocation: https://www.google.com/sorry/index?continue=https://www.google.com/search\r\n\r\n" >"$TMP_WH"
+: >"$TMP_WB"
+[[ "$(classify_google_web_response "302" "$TMP_WH" "$TMP_WB")" == "captcha||google_sorry" ]] || { echo "FAIL: Google 302 /sorry/"; exit 1; }
+printf "HTTP/2 200 \r\nserver: gws\r\n\r\n" >"$TMP_WH"
+printf "<html><body><form id=\"captcha-form\" action=\"index\"><div class=\"g-recaptcha\"></div></form></body></html>" >"$TMP_WB"
+[[ "$(classify_google_web_response "200" "$TMP_WH" "$TMP_WB")" == "captcha||google_sorry" ]] || { echo "FAIL: Google captcha-form DOM"; exit 1; }
+
+# 4. Google CN redirect, GDPR consent redirect & captive portal 200 guard
+printf "HTTP/2 302 \r\nlocation: https://www.google.cn/\r\n\r\n" >"$TMP_WH"
+: >"$TMP_WB"
+[[ "$(classify_google_web_response "302" "$TMP_WH" "$TMP_WB")" == "cn|CN|google_cn" ]] || { echo "FAIL: Google CN redirect"; exit 1; }
+printf "HTTP/2 302 \r\nlocation: https://consent.google.com/ml?continue=https://www.google.com/search&gl=DE\r\n\r\n" >"$TMP_WH"
+: >"$TMP_WB"
+[[ "$(classify_google_web_response "302" "$TMP_WH" "$TMP_WB")" == "consent|DE|consent_redirect" ]] || { echo "FAIL: Google consent redirect"; exit 1; }
+printf "HTTP/1.1 200 OK\r\nServer: nginx\r\n\r\n" >"$TMP_WH"
+printf "<html><body>Welcome to Hotel Wi-Fi Login Portal</body></html>" >"$TMP_WB"
+[[ "$(classify_google_web_response "200" "$TMP_WH" "$TMP_WB")" == "bad||http_200" ]] || { echo "FAIL: Google captive portal 200 guard"; exit 1; }
+
+# 5. Cloudflare WAF single-response classifier & 3-zone quorum aggregator
+printf "HTTP/2 403 \r\nserver: cloudflare\r\ncf-mitigated: challenge\r\ncf-ray: 89abcdef-LHR\r\n\r\n" >"$TMP_WH"
+printf "<html><head><title>Just a moment...</title></head></html>" >"$TMP_WB"
+[[ "$(classify_cf_waf_response "403" "$TMP_WH" "$TMP_WB")" == "challenge|LHR|cf_mitigated" ]] || { echo "FAIL: CF cf-mitigated challenge"; exit 1; }
+
+printf "HTTP/2 403 \r\nserver: cloudflare\r\ncf-ray: 89abcdef-NRT\r\n\r\n" >"$TMP_WH"
+printf "<html><body>Error 1020 Access denied | Cloudflare Ray ID: 89abcdef</body></html>" >"$TMP_WB"
+[[ "$(classify_cf_waf_response "403" "$TMP_WH" "$TMP_WB")" == "block|NRT|cf_block_403" ]] || { echo "FAIL: CF Error 1020 block"; exit 1; }
+
+printf "HTTP/2 503 \r\nserver: cloudflare\r\ncf-ray: 89abcdef-SIN\r\n\r\n" >"$TMP_WH"
+printf "<html><body>503 Upstream Service Temporarily Unavailable</body></html>" >"$TMP_WB"
+[[ "$(classify_cf_waf_response "503" "$TMP_WH" "$TMP_WB")" == "err|SIN|http_503" ]] || { echo "FAIL: CF origin 503 must not be challenge"; exit 1; }
+
+printf "HTTP/2 200 \r\nserver: cloudflare\r\ncf-ray: 89abcdef-HKG\r\n\r\n" >"$TMP_WH"
+printf "<html><body>OK</body></html>" >"$TMP_WB"
+[[ "$(classify_cf_waf_response "200" "$TMP_WH" "$TMP_WB")" == "pass|HKG|http_200" ]] || { echo "FAIL: CF 200 pass"; exit 1; }
+rm -f "$TMP_WH" "$TMP_WB"
+
+# Quorum must NEVER fake pass from cdn-cgi/trace when all WAF zones failed (IPv6 no-AAAA regression guard)
+[[ "$(aggregate_cf_waf_quorum "GB" "LHR" "err||http_000" "err||http_000" "err||http_000")" == "bad|||http_000" ]] || { echo "FAIL: CF trace-only fake-pass guard"; exit 1; }
+[[ "$(aggregate_cf_waf_quorum "GB" "LHR" "pass|LHR|http_200" "pass|LHR|http_200" "challenge|LHR|cf_mitigated")" == "pass|GB||LHR" ]] || { echo "FAIL: CF 2/3 pass single-site JA3 guard"; exit 1; }
+[[ "$(aggregate_cf_waf_quorum "GB" "LHR" "pass|LHR|http_200" "challenge|LHR|cf_mitigated" "challenge|LHR|cf_mitigated")" == "captcha|GB||LHR" ]] || { echo "FAIL: CF 2/3 challenge quorum"; exit 1; }
+[[ "$(aggregate_cf_waf_quorum "GB" "LHR" "pass|LHR|http_200" "challenge|LHR|cf_mitigated" "err||http_503")" == "captcha|GB||LHR" ]] || { echo "FAIL: CF 1-1 tie conservative captcha"; exit 1; }
+[[ "$(aggregate_cf_waf_quorum "GB" "" "block|FRA|cf_block_403" "block|FRA|cf_block_403" "err||http_000")" == "no|GB||FRA" ]] || { echo "FAIL: CF block quorum + ray colo fallback"; exit 1; }
+
+# 6. Narrow-terminal (40-col mobile SSH) spinner prefix truncation & non-wrapping guard
+fit40=$(_fit_spinner_prefix "[网络评测]# 正在执行全球节点单线程测速 ..." 32)
+fit40_w=$(display_width "$fit40")
+((fit40_w <= 32)) || { echo "FAIL: _fit_spinner_prefix width=$fit40_w > 32 ($fit40)"; exit 1; }
+if command -v python3 >/dev/null 2>&1; then
+    python3 - "'"$SCRIPT_DIR/src/00_header.sh"'" <<'\''PY'\''
+import os, pty, subprocess, sys
+master, slave = pty.openpty()
+rc = subprocess.call(
+    ["timeout", "4", "bash", "-c", f"source {sys.argv[1]}; LANG_CODE=cn; init_lang; start_spinner T msg 15; (sleep 0.05) & wait; stop_spinner"],
+    stdin=slave, stdout=slave, stderr=slave, close_fds=True
+)
+os.close(slave); os.close(master)
+if rc != 0:
+    raise SystemExit(f"FAIL: start_spinner + bare wait deadlocked (rc={rc})")
+PY
+fi
+
+# 7. KVM virtual multi-socket L3 cache deduplication, hub RTT tier ordering, retransmit formatting & child-subnet native IP
+[[ "$(normalize_vm_l3_cache "1 GiB (16 instances)" 0 16 1 "65536K")" == "64 MiB" ]] || { echo "FAIL: KVM 16-socket 9950X L3=$(normalize_vm_l3_cache "1 GiB (16 instances)" 0 16 1 "65536K")"; exit 1; }
+[[ "$(normalize_vm_l3_cache "1024 MiB" 0 16 1 "65536K")" == "64 MiB" ]] || { echo "FAIL: KVM sysfs fallback L3"; exit 1; }
+[[ "$(normalize_vm_l3_cache "64 MiB (2 instances)" 0 1 16 "32768K")" == "64 MiB" ]] || { echo "FAIL: 1-socket 2-CCD VM L3 must stay 64 MiB"; exit 1; }
+[[ "$(normalize_vm_l3_cache "512 MiB (16 instances)" 1 2 64 "32768K")" == "512 MiB" ]] || { echo "FAIL: bare-metal 2-socket EPYC L3 must stay 512 MiB"; exit 1; }
+
+hub_ord=$(printf "0|8.05|leaseweb-lon:5201:5210:10G\n1|1.30|as42831-lon:5300:5340:10G\n2||dead-lon:5201:5209:10G\n3|1.17|clouvider-lon:5200:5209:10G\n" | order_hub_endpoints_by_rtt)
+[[ "$hub_ord" == "1.30|as42831-lon:5300:5340:10G;clouvider-lon:5200:5209:10G;leaseweb-lon:5201:5210:10G;dead-lon:5201:5209:10G" ]] || { echo "FAIL: order_hub_endpoints_by_rtt=$hub_ord"; exit 1; }
+
+[[ "$(fmt_retr_num 62959)" == "63.0k" && "$(fmt_retr_num 281400)" == "281k" && "$(fmt_retr_num 1250000)" == "1.25M" && "$(fmt_retr_num 850)" == "850" ]] || { echo "FAIL: fmt_retr_num"; exit 1; }
+
+[[ "$(resolve_is_native_ip "GB" "US" "GB" "ASSIGNED PA DF-GB-158" "0")" == "1" ]] || { echo "FAIL: US LIR assigning GB RIPE subnet in GB must be native"; exit 1; }
+[[ "$(resolve_is_native_ip "DE" "GB" "FR" "ASSIGNED PA" "0")" == "0" ]] || { echo "FAIL: child subnet country mismatch must be broadcast"; exit 1; }
+[[ "$(resolve_is_native_ip "HK" "US" "" "ALLOCATED PA" "0")" == "0" ]] || { echo "FAIL: parent country mismatch without child subnet must be broadcast"; exit 1; }
 
 cleanup_all
 [[ ! -e "$WORK_ROOT" ]] || { echo "FAIL: cleanup_all left WORK_ROOT behind"; exit 1; }

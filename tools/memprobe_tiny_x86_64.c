@@ -1,4 +1,8 @@
 /*
+ * Copyright (c) 2026 Stance-git (https://github.com/Stance-git/server-deep-probe)
+ * SPDX-License-Identifier: LicenseRef-Stance-NCSA-NoClaude-1.0
+ * License: NCSA-NC-1.0 (Share-Alike | Non-Commercial & Ad-Free | No Claude)
+ *
  * Freestanding Linux x86_64 DRAM Bandwidth, L1/L2/L3/DRAM Pointer-Chasing
  * Latency Ladder & vCPU Scheduling Wakeup Jitter Probe.
  * Zero libc dependency (raw Linux syscalls: write, mmap, nanosleep, clock_gettime, exit_group).

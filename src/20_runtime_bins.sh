@@ -1,4 +1,8 @@
 # ==============================================================================
+# Copyright (c) 2026 Stance-git (https://github.com/Stance-git/server-deep-probe)
+# SPDX-License-Identifier: LicenseRef-Stance-NCSA-NoClaude-1.0
+# License: NCSA-NC-1.0 (Share-Alike | Non-Commercial & Ad-Free | No Claude)
+# ------------------------------------------------------------------------------
 # Ephemeral Runtime Binary Manager ($BIN_ROOT) & Dual-Track Fallbacks
 # Primary mirror: GitHub Repo Release (Stance-git/server-deep-probe @ deps-v1)
 # Fallback mirror: Official upstream releases

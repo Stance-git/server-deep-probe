@@ -125,7 +125,7 @@ bash tests/smoke_test.sh
 
 ## 开源协议
 
-本项目采用 [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE)。
+本项目采用 [Stance Non-Commercial Share-Alike + No Claude License (NCSA-NC-1.0)](LICENSE)（`LicenseRef-Stance-NCSA-NoClaude-1.0`）：衍生作品必须按同协议完整开源并保留源码头部版权声明，禁止商业及含广告/赞助项目使用，禁止 Anthropic / Claude 使用。
 
 ## 致谢
 

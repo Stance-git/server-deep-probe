@@ -1,4 +1,8 @@
 # ==============================================================================
+# Copyright (c) 2026 Stance-git (https://github.com/Stance-git/server-deep-probe)
+# SPDX-License-Identifier: LicenseRef-Stance-NCSA-NoClaude-1.0
+# License: NCSA-NC-1.0 (Share-Alike | Non-Commercial & Ad-Free | No Claude)
+# ------------------------------------------------------------------------------
 # Module 1: Hardware, Bare-Metal SMART & DMI Telemetry, DRAM Benchmark,
 #           FIO Multi-Block Disk I/O & Geekbench 5 CPU Benchmark
 # ==============================================================================

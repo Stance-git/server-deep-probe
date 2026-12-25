@@ -1,5 +1,12 @@
 #!/usr/bin/env bash
 # ==============================================================================
+# Copyright (c) 2026 Stance-git (https://github.com/Stance-git/server-deep-probe)
+# SPDX-License-Identifier: LicenseRef-Stance-NCSA-NoClaude-1.0
+# License: Stance Non-Commercial Share-Alike + No Claude License (NCSA-NC-1.0)
+# Notice: Derivative works MUST be open-sourced under NCSA-NC-1.0; commercial,
+#         sponsored, or ad-supported use and Anthropic/Claude use are prohibited.
+#         Keep this header intact in all copies and substantial portions.
+# ------------------------------------------------------------------------------
 # Server DeepProbe (sdp.sh) — Comprehensive Server Deep Inspection & Benchmark
 # Modules:
 #   1. Hardware, Bare-Metal SMART Telemetry, Memory, FIO & Geekbench 5
@@ -626,6 +633,10 @@ EOF
 
 # ============================ MODULE: 10_ui_svg.sh ============================
 # ==============================================================================
+# Copyright (c) 2026 Stance-git (https://github.com/Stance-git/server-deep-probe)
+# SPDX-License-Identifier: LicenseRef-Stance-NCSA-NoClaude-1.0
+# License: NCSA-NC-1.0 (Share-Alike | Non-Commercial & Ad-Free | No Claude)
+# ------------------------------------------------------------------------------
 # Core 72-Column Formatting, Badges, ISO Tables, Vector SVG Renderer,
 # Lossless PNG Uploader, Cloud Markdown Paste Engine & OSC 52 Clipboard
 # ==============================================================================
@@ -2679,6 +2690,10 @@ upload_markdown_paste() {
 
 # ============================ MODULE: 20_runtime_bins.sh ============================
 # ==============================================================================
+# Copyright (c) 2026 Stance-git (https://github.com/Stance-git/server-deep-probe)
+# SPDX-License-Identifier: LicenseRef-Stance-NCSA-NoClaude-1.0
+# License: NCSA-NC-1.0 (Share-Alike | Non-Commercial & Ad-Free | No Claude)
+# ------------------------------------------------------------------------------
 # Ephemeral Runtime Binary Manager ($BIN_ROOT) & Dual-Track Fallbacks
 # Primary mirror: GitHub Repo Release (Stance-git/server-deep-probe @ deps-v1)
 # Fallback mirror: Official upstream releases
@@ -3418,6 +3433,10 @@ prefetch_runtime_bins_async() {
 
 # ============================ MODULE: 30_mod_hw.sh ============================
 # ==============================================================================
+# Copyright (c) 2026 Stance-git (https://github.com/Stance-git/server-deep-probe)
+# SPDX-License-Identifier: LicenseRef-Stance-NCSA-NoClaude-1.0
+# License: NCSA-NC-1.0 (Share-Alike | Non-Commercial & Ad-Free | No Claude)
+# ------------------------------------------------------------------------------
 # Module 1: Hardware, Bare-Metal SMART & DMI Telemetry, DRAM Benchmark,
 #           FIO Multi-Block Disk I/O & Geekbench 5 CPU Benchmark
 # ==============================================================================
@@ -7351,6 +7370,10 @@ run_module_hardware() {
 
 # ============================ MODULE: 40_mod_ip.sh ============================
 # ==============================================================================
+# Copyright (c) 2026 Stance-git (https://github.com/Stance-git/server-deep-probe)
+# SPDX-License-Identifier: LicenseRef-Stance-NCSA-NoClaude-1.0
+# License: NCSA-NC-1.0 (Share-Alike | Non-Commercial & Ad-Free | No Claude)
+# ------------------------------------------------------------------------------
 # Module 2: Full Dual-Stack IP Quality, RIR/BGP History, Multi-DB Risk Matrix,
 #           Global/AI/Regional Streaming Unlock & Port 25/FCrDNS/DNSBL Suite
 #           (Synchronized from ip-quality/ip.sh)
@@ -8831,22 +8854,6 @@ abuse=$ext_bl
 bot=$bot
 EOF
         return 0
-    fi
-
-    local resp
-    resp=$(curl_s "$stack" "https://ipinfo.check.place/${ip}?db=scamalytics" -fsSL --max-time 8 -A "$UA_CHROME" 2>/dev/null || true)
-    if [[ -n "$resp" ]] && jq -e '.scamalytics' >/dev/null 2>&1 <<<"$resp"; then
-        jq -r '
-            def b(x): if x == null then "" else (x|tostring) end;
-            "score=" + b(.scamalytics.scamalytics_score),
-            "cc=" + b(.external_datasources.maxmind_geolite2.ip_country_code),
-            "proxy=" + b(.external_datasources.firehol.is_proxy),
-            "tor=" + b(.external_datasources.x4bnet.is_tor),
-            "vpn=" + b(.scamalytics.scamalytics_proxy.is_vpn),
-            "srv=" + b(.scamalytics.scamalytics_proxy.is_datacenter),
-            "abuse=" + b(.scamalytics.is_blacklisted_external),
-            "bot=" + b(.external_datasources.x4bnet.is_blacklisted_spambot)
-        ' <<<"$resp" >"$out"
     fi
 }
 
@@ -13033,6 +13040,10 @@ run_module_ip() {
 
 # ============================ MODULE: 50_mod_net.sh ============================
 # ==============================================================================
+# Copyright (c) 2026 Stance-git (https://github.com/Stance-git/server-deep-probe)
+# SPDX-License-Identifier: LicenseRef-Stance-NCSA-NoClaude-1.0
+# License: NCSA-NC-1.0 (Share-Alike | Non-Commercial & Ad-Free | No Claude)
+# ------------------------------------------------------------------------------
 # Module 3: Network Stack, Global & China 3-ISP Dual-Stack TCP 80 Latency,
 #           NextTrace 9-Route Return Path Analysis & Global Throughput Benchmark
 # ==============================================================================
@@ -15157,6 +15168,10 @@ run_module_network() {
 
 # ============================ MODULE: 90_share_main.sh ============================
 # ==============================================================================
+# Copyright (c) 2026 Stance-git (https://github.com/Stance-git/server-deep-probe)
+# SPDX-License-Identifier: LicenseRef-Stance-NCSA-NoClaude-1.0
+# License: NCSA-NC-1.0 (Share-Alike | Non-Commercial & Ad-Free | No Claude)
+# ------------------------------------------------------------------------------
 # Unified Markdown Report Assembler (:::: tabs / ::: tab-item), Cloud Paste Share,
 # Terminal Share Box, Combined JSON/File Export, CLI Parser & Main Entrypoint
 # ==============================================================================

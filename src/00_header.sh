@@ -1,5 +1,12 @@
 #!/usr/bin/env bash
 # ==============================================================================
+# Copyright (c) 2026 Stance-git (https://github.com/Stance-git/server-deep-probe)
+# SPDX-License-Identifier: LicenseRef-Stance-NCSA-NoClaude-1.0
+# License: Stance Non-Commercial Share-Alike + No Claude License (NCSA-NC-1.0)
+# Notice: Derivative works MUST be open-sourced under NCSA-NC-1.0; commercial,
+#         sponsored, or ad-supported use and Anthropic/Claude use are prohibited.
+#         Keep this header intact in all copies and substantial portions.
+# ------------------------------------------------------------------------------
 # Server DeepProbe (sdp.sh) — Comprehensive Server Deep Inspection & Benchmark
 # Modules:
 #   1. Hardware, Bare-Metal SMART Telemetry, Memory, FIO & Geekbench 5

@@ -1,4 +1,8 @@
 # ==============================================================================
+# Copyright (c) 2026 Stance-git (https://github.com/Stance-git/server-deep-probe)
+# SPDX-License-Identifier: LicenseRef-Stance-NCSA-NoClaude-1.0
+# License: NCSA-NC-1.0 (Share-Alike | Non-Commercial & Ad-Free | No Claude)
+# ------------------------------------------------------------------------------
 # Module 2: Full Dual-Stack IP Quality, RIR/BGP History, Multi-DB Risk Matrix,
 #           Global/AI/Regional Streaming Unlock & Port 25/FCrDNS/DNSBL Suite
 #           (Synchronized from ip-quality/ip.sh)
@@ -1479,22 +1483,6 @@ abuse=$ext_bl
 bot=$bot
 EOF
         return 0
-    fi
-
-    local resp
-    resp=$(curl_s "$stack" "https://ipinfo.check.place/${ip}?db=scamalytics" -fsSL --max-time 8 -A "$UA_CHROME" 2>/dev/null || true)
-    if [[ -n "$resp" ]] && jq -e '.scamalytics' >/dev/null 2>&1 <<<"$resp"; then
-        jq -r '
-            def b(x): if x == null then "" else (x|tostring) end;
-            "score=" + b(.scamalytics.scamalytics_score),
-            "cc=" + b(.external_datasources.maxmind_geolite2.ip_country_code),
-            "proxy=" + b(.external_datasources.firehol.is_proxy),
-            "tor=" + b(.external_datasources.x4bnet.is_tor),
-            "vpn=" + b(.scamalytics.scamalytics_proxy.is_vpn),
-            "srv=" + b(.scamalytics.scamalytics_proxy.is_datacenter),
-            "abuse=" + b(.scamalytics.is_blacklisted_external),
-            "bot=" + b(.external_datasources.x4bnet.is_blacklisted_spambot)
-        ' <<<"$resp" >"$out"
     fi
 }
 

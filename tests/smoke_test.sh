@@ -1,5 +1,9 @@
 #!/usr/bin/env bash
 # ==============================================================================
+# Copyright (c) 2026 Stance-git (https://github.com/Stance-git/server-deep-probe)
+# SPDX-License-Identifier: LicenseRef-Stance-NCSA-NoClaude-1.0
+# License: NCSA-NC-1.0 (Share-Alike | Non-Commercial & Ad-Free | No Claude)
+# ------------------------------------------------------------------------------
 # Smoke, Static & Unit Verification Suite for Server DeepProbe (sdp.sh)
 # Safe to commit and run in CI (zero credentials, zero destructive actions).
 # ==============================================================================
@@ -25,7 +29,19 @@ grep -qE "^  hw   : v[0-9]{4}\.[0-9]{2}\.[0-9]{2}(\.[0-9]+)?$" <<<"$ver_out"
 grep -qE "^  ip   : v[0-9]{4}\.[0-9]{2}\.[0-9]{2}(\.[0-9]+)?$" <<<"$ver_out"
 grep -qE "^  net  : v[0-9]{4}\.[0-9]{2}\.[0-9]{2}(\.[0-9]+)?$" <<<"$ver_out"
 
-echo "[3/8] Verifying absence of hardcoded credentials and personal paths..."
+echo "[3/8] Verifying copyright headers, forbidden domains, credentials and personal paths..."
+for _hdr_f in "$TARGET" "$SCRIPT_DIR/build.sh" "$SCRIPT_DIR/tools/memprobe_tiny_x86_64.c" "$SCRIPT_DIR"/src/*.sh; do
+    _hdr_top=$(head -n 15 "$_hdr_f")
+    if ! grep -qF "Copyright (c) 2026 Stance-git" <<<"$_hdr_top" || \
+       ! grep -qF "SPDX-License-Identifier: LicenseRef-Stance-NCSA-NoClaude-1.0" <<<"$_hdr_top"; then
+        echo "FAIL: Missing copyright or SPDX license header in $_hdr_f!" >&2
+        exit 1
+    fi
+done
+if grep -qF "check.place" "$TARGET" "$SCRIPT_DIR"/src/*.sh; then
+    echo "FAIL: Found forbidden third-party endpoint check.place in $SCRIPT_DIR!" >&2
+    exit 1
+fi
 if grep -v 'user:pass@host:port' "$TARGET" | grep -qE 'socks5h?://[^ "<>]+@|(ghp_|gho_|github_pat_)[A-Za-z0-9_]+'; then
     echo "FAIL: Found hardcoded credentials or token in $TARGET!" >&2
     exit 1

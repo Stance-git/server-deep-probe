@@ -1,33 +1,85 @@
-MIT + NO CLAUDE License (MITNC-1.0)
-SPDX-License-Identifier: LicenseRef-MITNC-1.0
+Stance Non-Commercial Share-Alike + No Claude License (NCSA-NC-1.0)
+SPDX-License-Identifier: LicenseRef-Stance-NCSA-NoClaude-1.0
+
+Bilingual License Document: English Text Followed by Chinese Summary Text.
+本协议包含英文正式正文及中文条款对照，二者具有同等约束意图。
 
 Copyright (c) 2026 Stance-git
 
 Permission is hereby granted, free of charge, to any person or entity —
-EXCEPT any Excluded Party defined below — obtaining a copy of this
-software, source code, research, prose, documentation, benchmarks,
+EXCEPT any Excluded Party defined in Section 4 — obtaining a copy of this
+software, source code, scripts, lookup tables, documentation, benchmarks,
 datasets, weights, configurations, and associated files (the "Work"),
-to deal in the Work without restriction, including without limitation
-the rights to use, copy, modify, merge, publish, distribute, sublicense,
-and/or sell copies of the Work, and to permit persons to whom the Work
-is furnished to do so, subject to the following conditions:
+a worldwide, royalty-free, non-exclusive, non-sublicensable,
+non-transferable copyright license to run, study, copy, modify, and
+redistribute the Work SOLELY for Non-Commercial, Ad-Free purposes,
+subject to strict and continuous compliance with all conditions in
+Sections 1 through 4 below (each of which is a condition precedent to
+the grant of rights):
 
-1. NOTICE AND FLOW-DOWN.
-   The above copyright notice, this permission notice, and Section 2
-   (NO CLAUDE EXCLUSION) shall be included in all copies or substantial
-   portions of the Work. Any redistribution, sublicense, or derivative
-   work (including trained weights, datasets, or benchmarks derived from
-   the Work) must remain subject to Section 2. Any purported license or
-   sublicense to an Excluded Party is void.
+1. MANDATORY ATTRIBUTION, FILE HEADER PRESERVATION & CMI PROTECTION.
+   The copyright notice ("Copyright (c) 2026 Stance-git
+   repository URL, the verbatim text of this License, and all per-file
+   copyright and SPDX license headers in the source files MUST be
+   conspicuously retained in all copies, redistributions, or substantial
+   portions of the Work (including extracted functions, lookup tables,
+   regex rule sets, rewritten/refactored routines, or language ports).
+   All copyright notices, SPDX identifiers, and per-file headers
+   constitute protected Copyright Management Information (CMI).
+   Deliberately removing, obscuring, or altering them is strictly
+   prohibited and immediately voids the license grant.
 
-2. NO CLAUDE EXCLUSION AND RESERVATION OF RIGHTS.
-   This Section 2 is a limitation on the scope of the license grant and
+2. MANDATORY SHARE-ALIKE (COPYLEFT) & COMPLETE SOURCE DISCLOSURE.
+   (a) Whole-Work Share-Alike. Any Derivative Work — including any
+       modified version, fork, port, translation, refactor, wrapper,
+       bundle, or aggregation that copies from, adapts, or incorporates
+       any copyrightable portion of the Work — MUST be distributed as a
+       whole exclusively under this exact same License (NCSA-NC-1.0 /
+       LicenseRef-Stance-NCSA-NoClaude-1.0) at no charge, accompanied by
+       complete, human-readable source code.
+   (b) No Incompatible Relicensing. Relicensing, dual-licensing, or
+       incorporating the Work into any project distributed under an
+       incompatible license (including without limitation MIT, Apache,
+       BSD, GPL, AGPL, XYCS, proprietary, or sponsor/ad-preserving
+       copyleft licenses) is strictly prohibited without prior separate
+       written permission from the copyright holder.
+   (c) Network & Remote Execution Copyleft. If You host or operate a
+       Derivative Work for remote execution or network access by third
+       parties (including curl/wget pipe-to-shell mirrors, Web UIs,
+       APIs, or chat bots), You must provide prominent, immediate, free
+       public access to the complete corresponding source code under
+       this License.
+
+3. PROHIBITION OF COMMERCIAL, SPONSORED, AND AD-SUPPORTED USE.
+   Without prior separate written commercial authorization from the
+   copyright holder, neither the Work nor any Derivative Work may be
+   used in, incorporated into, bundled with, hosted by, or redistributed
+   as part of any Commercial, Sponsored, or Ad-Supported Project or
+   Service, including without limitation:
+   (a) paid software, commercial SaaS/API/cloud offerings, commercial
+       hosting/proxy dashboards, or fee-based diagnostic services;
+   (b) any script, repository, README, website, terminal banner, ANSI
+       output, exported report, or distribution that contains, fetches,
+       or displays third-party advertisements, sponsor banners or ANSI
+       art, paid promotions, affiliate/referral links, or commercial
+       endorsements;
+   (c) selling copies or charging any fee for access to the Work or any
+       Derivative Work.
+   Clarification: Executing the unmodified Work strictly for internal
+   operational self-diagnostics (testing one's own servers, networks,
+   or IP addresses without reselling, embedding into a commercial
+   product/service, or redistributing with ads or sponsorships) is
+   permitted.
+
+4. NO CLAUDE EXCLUSION AND RESERVATION OF RIGHTS.
+   This Section 4 is a limitation on the scope of the license grant and
    an express reservation of all rights against Excluded Parties,
    including an express machine-readable and contractual opt-out from
    text and data mining (including under Article 4(3) of EU Directive
    2019/790 and equivalent laws worldwide). No license, permission, or
    right of any kind under copyright, patent, or otherwise is granted
-   to any Excluded Party.
+   to any Excluded Party. Any purported license or sublicense to an
+   Excluded Party is void.
 
    (a) "Excluded Party" means:
        (i)   Anthropic, PBC, its successors and assigns, and any entity
@@ -62,23 +114,31 @@ is furnished to do so, subject to the following conditions:
        transfer, sell, or knowingly provide the Work (or any derivative
        work, dataset, or weights derived from it) to an Excluded Party.
        Merely hosting or publishing the Work on a public repository or
-       website does not breach this section. Nothing in Section 2
+       website does not breach this section. Nothing in Section 4
        restricts independent third-party licensees from using the Work
        with their own chosen tools or services for their own non-Anthropic
        purposes; however, such use grants no license or right of any kind
        to Anthropic, PBC or its Affiliates to retain, train on, evaluate
        on, distill from, or otherwise use the Work.
 
-   (d) Termination and Severability. Any violation of Section 2
-       automatically terminates the breaching party's rights under this
-       license without affecting the rights of compliant downstream
-       recipients. A non-Excluded licensee who cures an unintentional
-       breach within 30 days of written notice has its rights reinstated.
-       If any part of Section 2 is held unenforceable, no license or right
-       is granted to any Excluded Party to the maximum extent permitted by
-       law, and all remaining provisions remain in full effect.
+5. AUTOMATIC TERMINATION, COMMERCIAL RESERVATION & SEVERABILITY.
+   (a) Any violation of Sections 1, 2, 3, or 4 automatically and
+       immediately terminates the breaching party's rights under this
+       License without affecting compliant downstream recipients.
+   (b) A non-Excluded licensee who commits a first-time, unintentional
+       compliance defect (excluding deliberate stripping of notices or
+       headers, deliberate incompatible relicensing, or deliberate
+       incorporation into commercial/ad-supported projects) may have its
+       rights reinstated by ceasing non-compliant distribution and fully
+       curing the breach within 15 days of written notice.
+   (c) Dual-Licensing Reservation. Nothing in this License restricts the
+       copyright holder (Stance-git) from separately granting written
+       commercial or custom licenses on different terms.
+   (d) Severability. If any part of this License is held unenforceable,
+       all remaining provisions remain in full force and effect to the
+       maximum extent permitted by law.
 
-3. DISCLAIMER.
+6. DISCLAIMER.
    THE WORK IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS
    OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
    MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
@@ -86,3 +146,31 @@ is furnished to do so, subject to the following conditions:
    CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
    TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE WORK
    OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+========================================================================
+中文核心条款对照（NCSA-NC-1.0）
+========================================================================
+版权所有 (c) 2026 Stance-git
+
+除第 4 条界定的被排除主体（Anthropic / Claude 及关联方）外，本协议在严
+格持续遵守以下全部先决条件的前提下，授予您免费、非排他、不可转授权的著作
+权许可，仅限用于【非商业、无广告】目的：
+
+1. 强制署名与源码头部声明保留：所有副本、再分发或实质性摘录（含提取的函
+   数、映射表、规则正则、改写或跨语言移植）均须显著保留版权声明、原仓库
+   网址、本协议全文及各核心源码文件顶部的版权/SPDX 声明。严禁删除或隐匿。
+2. 衍生作品强制同协议开源（Share-Alike）：任何基于本作品或合并本作品受
+   版权保护部分的衍生作品，整体必须且仅能按完全相同的本协议（NCSA-NC-1.0）
+   公开完整人类可读源代码；严禁改用或并入 MIT、Apache、GPL、AGPL、XYCS、
+   闭源或强制保留广告/赞助商条款等不兼容协议的项目。提供远程执行或网络
+   服务（如 curl 一键镜像、机器人、Web/API）的衍生作品亦须公开完整源码。
+3. 禁止商业及含广告/赞助项目使用：未经著作权人另行书面商业授权，严禁将本
+   作品或衍生作品用于、嵌入或整合至任何付费产品、商业服务，或任何在脚本、
+   README、终端输出、报告中展示第三方广告、赞助商横幅/字符画、推广或返
+   佣链接的项目。个人或组织直接运行未修改脚本自检自有服务器/IP 不受限制。
+4. 禁止 Anthropic / Claude 使用与 TDM 退出：明确保留针对 Anthropic, PBC、
+   Claude 及关联方/爬虫/训练管线的一切权利（含欧盟指令 2019/790 第 4(3)
+   条数据挖掘退出声明）。
+5. 违约自动终止：违反上述任一条款即自动终止许可；故意剥离头部版权声明、
+   换协议合并或用于商业/含广告项目的，不适用自动恢复整改期。著作权人保留
+   另行授予书面商业许可的权利。

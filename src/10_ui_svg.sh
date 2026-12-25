@@ -1,4 +1,8 @@
 # ==============================================================================
+# Copyright (c) 2026 Stance-git (https://github.com/Stance-git/server-deep-probe)
+# SPDX-License-Identifier: LicenseRef-Stance-NCSA-NoClaude-1.0
+# License: NCSA-NC-1.0 (Share-Alike | Non-Commercial & Ad-Free | No Claude)
+# ------------------------------------------------------------------------------
 # Core 72-Column Formatting, Badges, ISO Tables, Vector SVG Renderer,
 # Lossless PNG Uploader, Cloud Markdown Paste Engine & OSC 52 Clipboard
 # ==============================================================================

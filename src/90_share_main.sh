@@ -1,4 +1,8 @@
 # ==============================================================================
+# Copyright (c) 2026 Stance-git (https://github.com/Stance-git/server-deep-probe)
+# SPDX-License-Identifier: LicenseRef-Stance-NCSA-NoClaude-1.0
+# License: NCSA-NC-1.0 (Share-Alike | Non-Commercial & Ad-Free | No Claude)
+# ------------------------------------------------------------------------------
 # Unified Markdown Report Assembler (:::: tabs / ::: tab-item), Cloud Paste Share,
 # Terminal Share Box, Combined JSON/File Export, CLI Parser & Main Entrypoint
 # ==============================================================================

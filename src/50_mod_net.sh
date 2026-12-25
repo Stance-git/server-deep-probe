@@ -1,8 +1,6 @@
+# Copyright (c) 2026 Stance-git
+# SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
-# Copyright (c) 2026 Stance-git (https://github.com/Stance-git/server-deep-probe)
-# SPDX-License-Identifier: LicenseRef-Stance-NCSA-NoClaude-1.0
-# License: NCSA-NC-1.0 (Share-Alike | Non-Commercial & Ad-Free | No Claude)
-# ------------------------------------------------------------------------------
 # Module 3: Network Stack, Global & China 3-ISP Dual-Stack TCP 80 Latency,
 #           NextTrace 9-Route Return Path Analysis & Global Throughput Benchmark
 # ==============================================================================

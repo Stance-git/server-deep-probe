@@ -122,7 +122,7 @@ bash tests/smoke_test.sh
 
 ## License
 
-Licensed under the [Stance Non-Commercial Share-Alike + No Claude License (NCSA-NC-1.0)](LICENSE) (`LicenseRef-Stance-NCSA-NoClaude-1.0`): derivative works must be open-sourced under the same license with per-file headers intact; commercial, sponsored, or ad-supported use and Anthropic / Claude use are prohibited.
+Licensed under the [GNU Affero General Public License v3.0 (AGPL-3.0)](LICENSE).
 
 ## Acknowledgments
 

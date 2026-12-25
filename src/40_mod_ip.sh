@@ -1,8 +1,6 @@
+# Copyright (c) 2026 Stance-git
+# SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
-# Copyright (c) 2026 Stance-git (https://github.com/Stance-git/server-deep-probe)
-# SPDX-License-Identifier: LicenseRef-Stance-NCSA-NoClaude-1.0
-# License: NCSA-NC-1.0 (Share-Alike | Non-Commercial & Ad-Free | No Claude)
-# ------------------------------------------------------------------------------
 # Module 2: Full Dual-Stack IP Quality, RIR/BGP History, Multi-DB Risk Matrix,
 #           Global/AI/Regional Streaming Unlock & Port 25/FCrDNS/DNSBL Suite
 #           (Synchronized from ip-quality/ip.sh)

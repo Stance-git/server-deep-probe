@@ -1,9 +1,7 @@
 #!/usr/bin/env bash
+# Copyright (c) 2026 Stance-git
+# SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
-# Copyright (c) 2026 Stance-git (https://github.com/Stance-git/server-deep-probe)
-# SPDX-License-Identifier: LicenseRef-Stance-NCSA-NoClaude-1.0
-# License: NCSA-NC-1.0 (Share-Alike | Non-Commercial & Ad-Free | No Claude)
-# ------------------------------------------------------------------------------
 # Server DeepProbe (sdp.sh) Modular Single-File Compiler
 # Assembles src/*.sh into standalone sdp.sh and validates syntax & ShellCheck.
 # ==============================================================================

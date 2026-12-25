@@ -1,9 +1,7 @@
 #!/usr/bin/env bash
+# Copyright (c) 2026 Stance-git
+# SPDX-License-Identifier: AGPL-3.0-only
 # ==============================================================================
-# Copyright (c) 2026 Stance-git (https://github.com/Stance-git/server-deep-probe)
-# SPDX-License-Identifier: LicenseRef-Stance-NCSA-NoClaude-1.0
-# License: NCSA-NC-1.0 (Share-Alike | Non-Commercial & Ad-Free | No Claude)
-# ------------------------------------------------------------------------------
 # Smoke, Static & Unit Verification Suite for Server DeepProbe (sdp.sh)
 # Safe to commit and run in CI (zero credentials, zero destructive actions).
 # ==============================================================================
@@ -33,7 +31,7 @@ echo "[3/8] Verifying copyright headers, forbidden domains, credentials and pers
 for _hdr_f in "$TARGET" "$SCRIPT_DIR/build.sh" "$SCRIPT_DIR/tools/memprobe_tiny_x86_64.c" "$SCRIPT_DIR"/src/*.sh; do
     _hdr_top=$(head -n 15 "$_hdr_f")
     if ! grep -qF "Copyright (c) 2026 Stance-git" <<<"$_hdr_top" || \
-       ! grep -qF "SPDX-License-Identifier: LicenseRef-Stance-NCSA-NoClaude-1.0" <<<"$_hdr_top"; then
+       ! grep -qF "SPDX-License-Identifier: AGPL-3.0-only" <<<"$_hdr_top"; then
         echo "FAIL: Missing copyright or SPDX license header in $_hdr_f!" >&2
         exit 1
     fi

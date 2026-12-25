@@ -14588,6 +14588,11 @@ PYEOF
 # ==============================================================================
 run_iperf3_udp_single_endpoint() {
     local iperf_bin="$1" host="$2" port_lo="$3" port_hi="$4" rate="${5:-200M}" dur="${6:-3}" fam="${7:-4}"
+    # Fast-skip IPv4-only literals or non-AAAA hostnames when testing IPv6 (-6)
+    if [[ "$fam" == "6" ]]; then
+        [[ "$host" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] && return 1
+        [[ -z "$RAW_PROXY" && "$host" != *:* && -z "$(resolve_aaaa "$host")" ]] && return 1
+    fi
     local ping_ms=""
     ping_ms=$(probe_tcp_port_ms "$host" "$port_lo" "$fam" || probe_tcp_port_ms "$host" "$port_hi" "$fam" || true)
     [[ -z "$ping_ms" ]] && return 1
@@ -14677,6 +14682,55 @@ run_iperf3_udp_single_endpoint() {
     }')
     printf '%s|%s|%s|%s|%s|%d|%d\n' "${tx_mbps:-0}" "${rx_mbps:-0}" "$avg_jit" "${tx_loss:-0}" "${rx_loss:-0}" "$ok_tx" "$ok_rx"
     return 0
+}
+
+# Build ordered candidate city list for a UDP regional slot (shuffles cities per run;
+# for Slot 4 gives Hong Kong, China [3 cities shuffled], and Turkey equal 1/3 primary weight with automatic intra-slot failover)
+build_udp_slot_candidates() {
+    local slot_id="$1"
+    case "$slot_id" in
+        eu)
+            shuffle_tokens \
+                "lon|英国 · 伦敦|UK · London|lon.speedtest.clouvider.net:5200:5209:10G;iperf.as42831.net:5300:5340:10G;spd-uksrv.hostkey.com:5201:5209:10G;speedtest2.lightningfibre.net.uk:4000:4007:10G" \
+                "ams|荷兰 · 阿姆斯特丹|NL · Amsterdam|ams.speedtest.clouvider.net:5200:5209:10G;ping-ams1.online.net:5201:5209:10G;spd-nlsrv.hostkey.com:5201:5209:10G;speedtest.netone.nl:5201:5201:10G" \
+                "fra|德国 · 法兰克福|DE · Frankfurt|fra.speedtest.clouvider.net:5200:5209:10G;spd-desrv.hostkey.com:5201:5209:10G;speedtest.ip-projects.de:5201:5201:10G" \
+                "par|法国 · 巴黎|FR · Paris|iperf3.moji.fr:5200:5240:100G;ping.online.net:5201:5209:100G;perf1.moji1.sapi.net:5200:5209:40G;speedtest.milkywan.fr:9200:9240:40G" \
+                "vie|奥地利 · 维也纳|AT · Vienna|iperf3-vie-at.alwyzon.net:5201:5210:200G" \
+                "mil|意大利 · 米兰|IT · Milan|185.152.46.33:5200:5209:10G;195.32.110.29:5200:5209:10G"
+            ;;
+        na_ec)
+            shuffle_tokens \
+                "nyc|美国 · 纽约|US · New York|spd-uswb.hostkey.com:5201:5209:10G" \
+                "ash|美国 · 阿什本|US · Ashburn|ash.speedtest.clouvider.net:5200:5209:10G" \
+                "atl|美国 · 亚特兰大|US · Atlanta|atl.speedtest.clouvider.net:5200:5209:10G" \
+                "dal|美国 · 达拉斯|US · Dallas|dal.speedtest.clouvider.net:5200:5209:10G" \
+                "mci|美国 · 堪萨斯城|US · Kansas City|speedtest.nocix.net:5201:5205:200G"
+            ;;
+        na_w)
+            shuffle_tokens \
+                "lax|美国 · 洛杉矶|US · Los Angeles|la.speedtest.clouvider.net:5200:5209:10G" \
+                "phx|美国 · 凤凰城|US · Phoenix|phx.speedtest.clouvider.net:5200:5209:10G"
+            ;;
+        ap_ea)
+            local reg_k
+            while IFS= read -r reg_k; do
+                case "$reg_k" in
+                    hk)
+                        printf '%s\n' "hkg|中国香港|HK · Hong Kong|lg-hkg.fdcservers.net:5201:5202:10G"
+                        ;;
+                    cn)
+                        shuffle_tokens \
+                            "ctu|中国 · 成都|CN · Chengdu|116.169.118.91:5201:5220:10G" \
+                            "ngb|中国 · 宁波|CN · Ningbo|122.228.230.122:5201:5220:10G" \
+                            "cgo|中国 · 郑州|CN · Zhengzhou|123.53.44.221:5201:5220:10G"
+                        ;;
+                    tr)
+                        printf '%s\n' "ist|土耳其·伊斯坦布尔|TR · Istanbul|spd-tr.hostkey.com:5201:5209:10G"
+                        ;;
+                esac
+            done < <(shuffle_tokens "hk" "cn" "tr")
+            ;;
+    esac
 }
 
 run_iperf3_udp_chain() {
@@ -15046,29 +15100,33 @@ run_module_network() {
         local udp_iperf_bin=""
         udp_iperf_bin=$(resolve_iperf3_bin 2>/dev/null || true)
         if [[ -n "$udp_iperf_bin" && "$(kv_get "$dir/udp_proto.kv" "nat_code")" != "blocked" ]]; then
-            local -a UDP_IPERF_POOL=(
-                "fra|德国 · 法兰克福|DE · Frankfurt|fra.speedtest.clouvider.net:5200:5209:10G;speedtest.level66.services:5201:5205:10G;speedtest.ip-projects.de:5201:5201:10G"
-                "ash|美国 · 阿什本|US · Ashburn|ash.speedtest.clouvider.net:5200:5209:10G;atl.speedtest.clouvider.net:5200:5209:10G;dal.speedtest.clouvider.net:5200:5209:10G"
-                "lax|美国 · 洛杉矶|US · Los Angeles|la.speedtest.clouvider.net:5200:5209:10G;phx.speedtest.clouvider.net:5200:5209:10G"
-                "tas|乌兹别克 · 塔什干|UZ · Tashkent|speedtest.uztelecom.uz:5200:5209:10G;speedtest2.uztelecom.uz:5200:5209:10G"
-            )
-            local u_ent u_cn u_en u_eps u_shuf u_res udp_ok_cnt=0 udp_fail_streak=0
-            for u_ent in "${UDP_IPERF_POOL[@]}"; do
-                IFS='|' read -r _ u_cn u_en u_eps <<<"$u_ent"
-                u_shuf=$(shuffle_endpoints_spec "$u_eps")
-                u_res=$(run_iperf3_udp_chain "$udp_iperf_bin" "$u_shuf" "200M" 3 "$sp_fam" || true)
-                if [[ -n "$u_res" ]]; then
-                    local utx urx ujit ul_tx ul_rx uok_tx uok_rx u_rate="" u_loc=""
-                    IFS='|' read -r utx urx ujit ul_tx ul_rx uok_tx uok_rx u_rate <<<"$u_res"
-                    ((cn)) && u_loc="${u_cn}${u_rate:+ $u_rate}" || u_loc="${u_en}${u_rate:+ $u_rate}"
-                    printf '%s|%s|%s|%s|%s|%s|%s|%s\n' \
-                        "$u_loc" \
-                        "$utx" "$urx" "$ujit" "$ul_tx" "$ul_rx" "$uok_tx" "$uok_rx" >>"$dir/udp_stream.list"
+            local -a UDP_SLOTS=("eu" "na_ec" "na_w" "ap_ea")
+            local u_slot u_ent u_cn u_en u_eps u_shuf u_res slot_ok=0 udp_ok_cnt=0 udp_fail_streak=0
+            for u_slot in "${UDP_SLOTS[@]}"; do
+                slot_ok=0
+                while IFS= read -r u_ent; do
+                    [[ -z "$u_ent" ]] && continue
+                    IFS='|' read -r _ u_cn u_en u_eps <<<"$u_ent"
+                    u_shuf=$(shuffle_endpoints_spec "$u_eps")
+                    u_res=$(run_iperf3_udp_chain "$udp_iperf_bin" "$u_shuf" "200M" 3 "$sp_fam" || true)
+                    if [[ -n "$u_res" ]]; then
+                        local utx urx ujit ul_tx ul_rx uok_tx uok_rx u_rate="" u_loc=""
+                        IFS='|' read -r utx urx ujit ul_tx ul_rx uok_tx uok_rx u_rate <<<"$u_res"
+                        ((cn)) && u_loc="${u_cn}${u_rate:+ $u_rate}" || u_loc="${u_en}${u_rate:+ $u_rate}"
+                        printf '%s|%s|%s|%s|%s|%s|%s|%s\n' \
+                            "$u_loc" \
+                            "$utx" "$urx" "$ujit" "$ul_tx" "$ul_rx" "$uok_tx" "$uok_rx" >>"$dir/udp_stream.list"
+                        slot_ok=1
+                        break
+                    fi
+                done < <(build_udp_slot_candidates "$u_slot")
+
+                if ((slot_ok == 1)); then
                     udp_ok_cnt=$((udp_ok_cnt + 1))
                     udp_fail_streak=0
                 else
                     udp_fail_streak=$((udp_fail_streak + 1))
-                    # Circuit breaker: if 2 distinct multi-provider regions fail completely while 0 succeeded, local upstream blocks high-rate UDP 5200-5210
+                    # Circuit breaker: if 2 distinct multi-city regional slots fail completely while 0 succeeded, local upstream blocks high-rate UDP
                     if ((udp_ok_cnt == 0 && udp_fail_streak >= 2)); then
                         udp_stream_blocked=1
                         break

@@ -40,8 +40,8 @@ if grep -qF "check.place" "$TARGET" "$SCRIPT_DIR"/src/*.sh; then
     echo "FAIL: Found forbidden third-party endpoint check.place in $SCRIPT_DIR!" >&2
     exit 1
 fi
-if grep -qiE "duckduckgo|DuckGo|w_ddg" "$TARGET" "$SCRIPT_DIR"/src/*.sh "$SCRIPT_DIR/README.md" "$SCRIPT_DIR/README_EN.md"; then
-    echo "FAIL: Found residual DuckDuckGo/DuckGo reference in $SCRIPT_DIR!" >&2
+if grep -qiE "duckduckgo|DuckGo|w_ddg|uztelecom" "$TARGET" "$SCRIPT_DIR"/src/*.sh "$SCRIPT_DIR/README.md" "$SCRIPT_DIR/README_EN.md"; then
+    echo "FAIL: Found residual DuckDuckGo/DuckGo/uztelecom reference in $SCRIPT_DIR!" >&2
     exit 1
 fi
 if grep -v 'user:pass@host:port' "$TARGET" | grep -qE 'socks5h?://[^ "<>]+@|(ghp_|gho_|github_pat_)[A-Za-z0-9_]+'; then
@@ -229,7 +229,7 @@ for lc in cn en; do
             "$(pad_cols_left "67.3k" 13)" \
             "$(pad_cols_left "235us" 13)"
         printf "%s%s%s%s%s\n" \
-            "$(pad_cols_right "乌兹别克 · 塔什干 10G" 23)" \
+            "$(pad_cols_right "土耳其·伊斯坦布尔 10G" 23)" \
             "$(pad_cols_left "199 Mbps" 12)" \
             "$(pad_cols_left "198 Mbps" 12)" \
             "$(pad_cols_left "0.04ms" 12)" \
@@ -497,6 +497,24 @@ hub_ord=$(printf "0|8.05|leaseweb-lon:5201:5210:10G\n1|1.30|as42831-lon:5300:534
 [[ "$(resolve_is_native_ip "GB" "US" "GB" "ASSIGNED PA DF-GB-158" "0")" == "1" ]] || { echo "FAIL: US LIR assigning GB RIPE subnet in GB must be native"; exit 1; }
 [[ "$(resolve_is_native_ip "DE" "GB" "FR" "ASSIGNED PA" "0")" == "0" ]] || { echo "FAIL: child subnet country mismatch must be broadcast"; exit 1; }
 [[ "$(resolve_is_native_ip "HK" "US" "" "ALLOCATED PA" "0")" == "0" ]] || { echo "FAIL: parent country mismatch without child subnet must be broadcast"; exit 1; }
+
+# 8. Verify 4-slot UDP rotating pool candidate generator & <= 22-col label fit across all slots (CN & EN)
+for _uslot in eu na_ec na_w ap_ea; do
+    _ucands=$(build_udp_slot_candidates "$_uslot")
+    [[ -n "$_ucands" ]] || { echo "FAIL: empty UDP slot $_uslot"; exit 1; }
+    if [[ "$_uslot" == "ap_ea" ]]; then
+        grep -q "^hkg|" <<<"$_ucands" && grep -q "^ist|" <<<"$_ucands" && grep -qE "^(ctu|ngb|cgo)\|" <<<"$_ucands" || {
+            echo "FAIL: ap_ea slot missing HK/CN/TR candidates: $_ucands"; exit 1;
+        }
+    fi
+    while IFS="|" read -r _ _ucn _uen _ueps; do
+        [[ -z "$_ucn" ]] && continue
+        _urate="${_ueps##*:}"
+        _w_cn=$(display_width "${_ucn} ${_urate}")
+        _w_en=$(display_width "${_uen} ${_urate}")
+        ((_w_cn <= 22 && _w_en <= 22)) || { echo "FAIL: UDP label exceeds 22 cols: ${_ucn} ${_urate} ($_w_cn) / ${_uen} ${_urate} ($_w_en)"; exit 1; }
+    done <<<"$_ucands"
+done
 
 cleanup_all
 [[ ! -e "$WORK_ROOT" ]] || { echo "FAIL: cleanup_all left WORK_ROOT behind"; exit 1; }

@@ -449,19 +449,33 @@ printf "HTTP/2 403 \r\nserver: cloudflare\r\ncf-ray: 89abcdef-NRT\r\n\r\n" >"$TM
 printf "<html><body>Error 1020 Access denied | Cloudflare Ray ID: 89abcdef</body></html>" >"$TMP_WB"
 [[ "$(classify_cf_waf_response "403" "$TMP_WH" "$TMP_WB")" == "block|NRT|cf_block_403" ]] || { echo "FAIL: CF Error 1020 block"; exit 1; }
 
+printf "HTTP/2 403 \r\nserver: cloudflare\r\ncf-ray: 89abcdef-ICN\r\n\r\n" >"$TMP_WH"
+printf "error code: 1006" >"$TMP_WB"
+[[ "$(classify_cf_waf_response "403" "$TMP_WH" "$TMP_WB")" == "block|ICN|cf_block_403" ]] || { echo "FAIL: CF plain error code: 1006 block"; exit 1; }
+
+printf "HTTP/2 403 \r\nserver: cloudflare\r\ncf-ray: 89abcdef-LAX\r\n\r\n" >"$TMP_WH"
+printf "<html><head><title>Attention Required! | Cloudflare</title></head><body><h1>Sorry, you have been blocked</h1></body></html>" >"$TMP_WB"
+[[ "$(classify_cf_waf_response "403" "$TMP_WH" "$TMP_WB")" == "block|LAX|cf_block_403" ]] || { echo "FAIL: CF Attention Required blocked HTML"; exit 1; }
+
+printf "HTTP/2 301 \r\nserver: cloudflare\r\nlocation: https://www.example.com/\r\ncf-ray: 89abcdef-SIN\r\n\r\n" >"$TMP_WH"
+: >"$TMP_WB"
+[[ "$(classify_cf_waf_response "301" "$TMP_WH" "$TMP_WB")" == "err|SIN|http_301" ]] || { echo "FAIL: CF unfollowed 301 edge redirect must abstain (err)"; exit 1; }
+
 printf "HTTP/2 503 \r\nserver: cloudflare\r\ncf-ray: 89abcdef-SIN\r\n\r\n" >"$TMP_WH"
 printf "<html><body>503 Upstream Service Temporarily Unavailable</body></html>" >"$TMP_WB"
 [[ "$(classify_cf_waf_response "503" "$TMP_WH" "$TMP_WB")" == "err|SIN|http_503" ]] || { echo "FAIL: CF origin 503 must not be challenge"; exit 1; }
 
 printf "HTTP/2 200 \r\nserver: cloudflare\r\ncf-ray: 89abcdef-HKG\r\n\r\n" >"$TMP_WH"
-printf "<html><body>OK</body></html>" >"$TMP_WB"
-[[ "$(classify_cf_waf_response "200" "$TMP_WH" "$TMP_WB")" == "pass|HKG|http_200" ]] || { echo "FAIL: CF 200 pass"; exit 1; }
+printf "<html><head><title>Online Courses | Udemy</title></head><body><script src=\"/cdn-cgi/challenge-platform/scripts/jsd/main.js\"></script><div class=\"cf-turnstile\"></div></body></html>" >"$TMP_WB"
+[[ "$(classify_cf_waf_response "200" "$TMP_WH" "$TMP_WB")" == "pass|HKG|http_200" ]] || { echo "FAIL: CF 200 with jsd/precursor beacon must pass"; exit 1; }
 rm -f "$TMP_WH" "$TMP_WB"
 
 # Quorum must NEVER fake pass from cdn-cgi/trace when all WAF zones failed (IPv6 no-AAAA regression guard)
 [[ "$(aggregate_cf_waf_quorum "GB" "LHR" "err||http_000" "err||http_000" "err||http_000")" == "bad|||http_000" ]] || { echo "FAIL: CF trace-only fake-pass guard"; exit 1; }
 [[ "$(aggregate_cf_waf_quorum "GB" "LHR" "pass|LHR|http_200" "pass|LHR|http_200" "challenge|LHR|cf_mitigated")" == "pass|GB||LHR" ]] || { echo "FAIL: CF 2/3 pass single-site JA3 guard"; exit 1; }
 [[ "$(aggregate_cf_waf_quorum "GB" "LHR" "pass|LHR|http_200" "challenge|LHR|cf_mitigated" "challenge|LHR|cf_mitigated")" == "captcha|GB||LHR" ]] || { echo "FAIL: CF 2/3 challenge quorum"; exit 1; }
+[[ "$(aggregate_cf_waf_quorum "KR" "ICN" "pass|ICN|http_200" "challenge|ICN|cf_mitigated" "block|ICN|cf_block_403")" == "captcha|KR||ICN" ]] || { echo "FAIL: CF mixed challenge+block quorum"; exit 1; }
+[[ "$(aggregate_cf_waf_quorum "KR" "ICN" "pass|ICN|http_200" "block|ICN|cf_block_403" "err||http_000")" == "captcha|KR||ICN" ]] || { echo "FAIL: CF 1-block 1-pass 1-err conservative captcha"; exit 1; }
 [[ "$(aggregate_cf_waf_quorum "GB" "LHR" "pass|LHR|http_200" "challenge|LHR|cf_mitigated" "err||http_503")" == "captcha|GB||LHR" ]] || { echo "FAIL: CF 1-1 tie conservative captcha"; exit 1; }
 [[ "$(aggregate_cf_waf_quorum "GB" "" "block|FRA|cf_block_403" "block|FRA|cf_block_403" "err||http_000")" == "no|GB||FRA" ]] || { echo "FAIL: CF block quorum + ray colo fallback"; exit 1; }
 
@@ -494,7 +508,7 @@ hub_ord=$(printf "0|8.05|leaseweb-lon:5201:5210:10G\n1|1.30|as42831-lon:5300:534
 
 [[ "$(fmt_retr_num 62959)" == "63.0k" && "$(fmt_retr_num 281400)" == "281k" && "$(fmt_retr_num 1250000)" == "1.25M" && "$(fmt_retr_num 850)" == "850" ]] || { echo "FAIL: fmt_retr_num"; exit 1; }
 
-[[ "$(resolve_is_native_ip "GB" "US" "GB" "ASSIGNED PA DF-GB-158" "0")" == "1" ]] || { echo "FAIL: US LIR assigning GB RIPE subnet in GB must be native"; exit 1; }
+[[ "$(resolve_is_native_ip "GB" "US" "GB" "ASSIGNED PA EXAMPLE-GB-SUB" "0")" == "1" ]] || { echo "FAIL: US LIR assigning GB RIPE subnet in GB must be native"; exit 1; }
 [[ "$(resolve_is_native_ip "DE" "GB" "FR" "ASSIGNED PA" "0")" == "0" ]] || { echo "FAIL: child subnet country mismatch must be broadcast"; exit 1; }
 [[ "$(resolve_is_native_ip "HK" "US" "" "ALLOCATED PA" "0")" == "0" ]] || { echo "FAIL: parent country mismatch without child subnet must be broadcast"; exit 1; }
 

@@ -10,7 +10,7 @@
 # ==============================================================================
 
 SCRIPT_NAME="Server DeepProbe"
-CORE_VERSION="v2026.12.25"
+CORE_VERSION="v2026.12.26"
 PROJECT_URL="https://github.com/Stance-git/server-deep-probe"
 
 if ((BASH_VERSINFO[0] < 4)); then
@@ -41,6 +41,7 @@ FULL_IP=0
 MODE_JSON=0
 MODE_OUTPUT=0
 OUTPUT_FILE=""
+_OUTPUT_CREATED=0
 MODE_NO_DEP=0
 MODE_YES_DEP=0
 SKIP_MAIL=0
@@ -281,6 +282,9 @@ cleanup_all() {
     fi
     if [[ -n "$WORK_ROOT" && -d "$WORK_ROOT" ]]; then
         rm -rf "$WORK_ROOT" 2>/dev/null || true
+    fi
+    if [[ ${_OUTPUT_CREATED:-0} -eq 1 && -n "${OUTPUT_FILE:-}" && -f "$OUTPUT_FILE" && ! -s "$OUTPUT_FILE" ]]; then
+        rm -f "$OUTPUT_FILE" 2>/dev/null || true
     fi
 
     # 5. Roll back any temporary OS packages installed during this run

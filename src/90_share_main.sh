@@ -311,6 +311,8 @@ main() {
         # Remove empty placeholder if SVG mode splits into *_hw.svg / *_ip_v4.svg / *_net.svg
         if [[ "$OUTPUT_FILE" =~ \.[sS][vV][gG]$ ]]; then
             rm -f "$OUTPUT_FILE"
+        else
+            _OUTPUT_CREATED=1
         fi
     fi
 

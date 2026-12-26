@@ -10,7 +10,7 @@
 # ==============================================================================
 
 SCRIPT_NAME="Server DeepProbe"
-CORE_VERSION="v2026.12.25"
+CORE_VERSION="v2026.12.26"
 PROJECT_URL="https://github.com/Stance-git/server-deep-probe"
 
 if ((BASH_VERSINFO[0] < 4)); then
@@ -41,6 +41,7 @@ FULL_IP=0
 MODE_JSON=0
 MODE_OUTPUT=0
 OUTPUT_FILE=""
+_OUTPUT_CREATED=0
 MODE_NO_DEP=0
 MODE_YES_DEP=0
 SKIP_MAIL=0
@@ -281,6 +282,9 @@ cleanup_all() {
     fi
     if [[ -n "$WORK_ROOT" && -d "$WORK_ROOT" ]]; then
         rm -rf "$WORK_ROOT" 2>/dev/null || true
+    fi
+    if [[ ${_OUTPUT_CREATED:-0} -eq 1 && -n "${OUTPUT_FILE:-}" && -f "$OUTPUT_FILE" && ! -s "$OUTPUT_FILE" ]]; then
+        rm -f "$OUTPUT_FILE" 2>/dev/null || true
     fi
 
     # 5. Roll back any temporary OS packages installed during this run
@@ -7569,7 +7573,7 @@ run_module_hardware() {
 #           (Synchronized from ip-quality/ip.sh)
 # ==============================================================================
 
-IP_MOD_VERSION="v2026.12.25"
+IP_MOD_VERSION="v2026.12.26"
 
 # ----------------------------- DNS Unlock Method Check ------------------------
 check_dns_unlock_method() {
@@ -9887,7 +9891,7 @@ probe_web_google_search() {
 
 # Pure classifier for a single passive Cloudflare WAF endpoint response (verdict|colo|detail)
 # Distinguishes genuine Cloudflare edge challenges (cf-mitigated: challenge / Turnstile) and
-# Cloudflare IP/ASN bans (Error 1005/1006/1020) from non-Cloudflare or origin 5xx errors.
+# Cloudflare IP/ASN bans (error code: 1005/1006/1020) from non-Cloudflare or origin 5xx/redirect responses.
 classify_cf_waf_response() {
     local code="${1:-000}" hdr_f="$2" body_f="$3"
     local last_hdr="" cf_mit="" srv_hdr="" cf_ray="" colo="" is_cf=0
@@ -9907,18 +9911,27 @@ classify_cf_waf_response() {
         printf 'challenge|%s|cf_mitigated\n' "$colo"
         return 0
     fi
+    if [[ "$cf_mit" == *"block"* ]]; then
+        printf 'block|%s|cf_mitigated_block\n' "$colo"
+        return 0
+    fi
     if ((is_cf == 1)); then
         if [[ "$code" == "429" ]] || \
-           { [[ -s "$body_f" ]] && grep -qiE '/cdn-cgi/challenge-platform/|__cf_chl_|<title>[[:space:]]*(Just a moment\.\.\.|Attention Required! \| Cloudflare)[[:space:]]*</title>' "$body_f" 2>/dev/null; }; then
+           { [[ -s "$body_f" ]] && grep -qiE '<title>[[:space:]]*(Just a moment\.\.\.|请稍候\.\.\.)[[:space:]]*</title>' "$body_f" 2>/dev/null; } || \
+           { [[ "$code" =~ ^(403|503)$ && -s "$body_f" ]] && grep -qiE '/cdn-cgi/challenge-platform/|__cf_chl_' "$body_f" 2>/dev/null; }; then
             printf 'challenge|%s|cf_challenge_%s\n' "$colo" "$code"
             return 0
         fi
         if [[ "$code" == "403" && -s "$body_f" ]] && \
-           grep -qiE 'Error 10(05|06|07|08|09|20)|cf-error-details|banned your IP address|banned the Autonomous System Number|Access denied.*Cloudflare Ray ID' "$body_f" 2>/dev/null; then
+           grep -qiE 'error[[:space:]]+(code:[[:space:]]*)?10(05|06|07|08|09|10|15|20)|Sorry,[[:space:]]+you[[:space:]]+have[[:space:]]+been[[:space:]]+blocked|cf-error-details|banned your IP address|banned the Autonomous System Number|Access denied.*Cloudflare Ray ID' "$body_f" 2>/dev/null; then
             printf 'block|%s|cf_block_403\n' "$colo"
             return 0
         fi
-        if [[ "$code" =~ ^(200|204|301|302|303|307|308)$ ]]; then
+        if [[ -s "$body_f" ]] && grep -qiE '<title>[[:space:]]*Attention Required! \| Cloudflare[[:space:]]*</title>' "$body_f" 2>/dev/null; then
+            printf 'challenge|%s|cf_challenge_%s\n' "$colo" "$code"
+            return 0
+        fi
+        if [[ "$code" =~ ^(200|204)$ ]]; then
             printf 'pass|%s|http_%s\n' "$colo" "$code"
             return 0
         fi
@@ -9927,11 +9940,12 @@ classify_cf_waf_response() {
 }
 
 # Quorum aggregator across independent dual-stack Cloudflare WAF zones (status|loc|method|detail)
-# Never falls back to cdn-cgi/trace -> pass when WAF targets fail, and guards against single-site JA3 drift.
+# Combines challenge + block mitigations so mixed hits are never diluted, never fakes pass from cdn-cgi/trace,
+# and tolerates single-site ruleset drift when 2/3 active WAF endpoints return verified 200 OK.
 aggregate_cf_waf_quorum() {
     local cf_loc="$1" cf_colo="$2"
     shift 2
-    local n_pass=0 n_chal=0 n_blk=0 item v c _
+    local n_pass=0 n_chal=0 n_blk=0 n_hit=0 item v c _
     for item in "$@"; do
         [[ -z "$item" ]] && continue
         IFS='|' read -r v c _ <<<"$item"
@@ -9942,11 +9956,20 @@ aggregate_cf_waf_quorum() {
             block)     ((n_blk++)) ;;
         esac
     done
+    n_hit=$((n_chal + n_blk))
 
-    if ((n_chal >= 2 || (n_chal >= 1 && n_pass <= 1))); then
-        printf 'captcha|%s||%s\n' "$cf_loc" "${cf_colo:-cf_challenge}"
-    elif ((n_blk >= 2 || (n_blk >= 1 && n_pass == 0))); then
-        printf 'no|%s||%s\n' "$cf_loc" "${cf_colo:-cf_blocked}"
+    if ((n_hit >= 2)); then
+        if ((n_blk > n_chal)); then
+            printf 'no|%s||%s\n' "$cf_loc" "${cf_colo:-cf_blocked}"
+        else
+            printf 'captcha|%s||%s\n' "$cf_loc" "${cf_colo:-cf_challenge}"
+        fi
+    elif ((n_hit == 1 && n_pass <= 1)); then
+        if ((n_blk == 1 && n_pass == 0)); then
+            printf 'no|%s||%s\n' "$cf_loc" "${cf_colo:-cf_blocked}"
+        else
+            printf 'captcha|%s||%s\n' "$cf_loc" "${cf_colo:-cf_challenge}"
+        fi
     elif ((n_pass >= 1)); then
         printf 'pass|%s||%s\n' "$cf_loc" "${cf_colo:-http_200}"
     else
@@ -9958,9 +9981,13 @@ probe_web_cloudflare_edge() {
     local stack="$1" out="$2"
     local -a cf_targets=(
         "https://www.patreon.com/"
-        "https://www.digitalocean.com/"
-        "https://gitlab.com/explore"
+        "https://character.ai/"
+        "https://medium.com/"
+        "https://www.udemy.com/"
+        "https://itch.io/"
     )
+    local -a comp_arg=()
+    curl_q --compressed -V >/dev/null 2>&1 && comp_arg=(--compressed)
     local trace_f="${out}.tr" idx
     (
         curl_s "$stack" "https://www.cloudflare.com/cdn-cgi/trace" \
@@ -9971,7 +9998,7 @@ probe_web_cloudflare_edge() {
             local t_url="${cf_targets[$idx]}"
             local h_f="${out}.h${idx}" b_f="${out}.b${idx}" r_f="${out}.r${idx}" t_code="" t_rc=0
             t_code=$(curl_s "$stack" "$t_url" \
-                -sS -o "$b_f" -D "$h_f" --max-time 6 -A "$UA_CHROME" \
+                "${comp_arg[@]}" -sS -o "$b_f" -D "$h_f" --max-time 8 -A "$UA_CHROME" \
                 -H "Accept: text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8" \
                 -H "Accept-Language: en-US,en;q=0.9" \
                 -H "Sec-CH-UA: $SEC_CH_UA" \
@@ -12005,7 +12032,7 @@ inspect_ip() {
         local raw_v="$1"
         local v="${raw_v,,}"
         v=$(printf '%s' "$v" | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//')
-        [[ -z "$v" || "$v" == "null" || "$v" == "unknown" || "$v" == "-" ]] && return 0
+        [[ ${#v} -lt 2 || "$v" =~ ^(null|unknown|-|as|asn|n/a|na|none|nil|tbd|private|reserved|as-?[0-9]+)$ ]] && return 0
         [[ -n "$geo_c1" && "$v" == "${geo_c1,,}" ]] && return 0
         [[ -n "$geo_c2" && "$v" == "${geo_c2,,}" ]] && return 0
         [[ -n "$geo_r1" && "$v" == "${geo_r1,,}" ]] && return 0
@@ -12353,6 +12380,7 @@ inspect_ip() {
     if [[ $FULL_IP -eq 0 && -n "$l2_org" ]]; then
         l2_org=$(printf '%s' "$l2_org" | sed -E 's/([0-9]{1,3}\.[0-9]{1,3})\.[0-9]{1,3}\.[0-9]{1,3}/\1.*.*/g')
     fi
+    [[ -z "$org" && "$lease_matched" != "true" && -n "$l2_org" ]] && org="$l2_org"
 
     local l2_meta="" eff_rir="${rdap_rir:-$rir}" auth_st="${rdap_type:-$w_status}" st_lbl=""
     if [[ -n "$auth_st" ]]; then
@@ -16055,6 +16083,8 @@ main() {
         # Remove empty placeholder if SVG mode splits into *_hw.svg / *_ip_v4.svg / *_net.svg
         if [[ "$OUTPUT_FILE" =~ \.[sS][vV][gG]$ ]]; then
             rm -f "$OUTPUT_FILE"
+        else
+            _OUTPUT_CREATED=1
         fi
     fi
 

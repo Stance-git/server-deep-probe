@@ -10,7 +10,7 @@
 # ==============================================================================
 
 SCRIPT_NAME="Server DeepProbe"
-CORE_VERSION="v2026.12.26"
+CORE_VERSION="v2026.12.27"
 PROJECT_URL="https://github.com/Stance-git/server-deep-probe"
 
 if ((BASH_VERSINFO[0] < 4)); then
@@ -82,10 +82,14 @@ PROXY_LOCAL=""
 PROXY_REMOTE=""
 PROXY_IS_SOCKS=0
 
-UA_CHROME="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Safari/537.36"
-UA_ANDROID="Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Mobile Safari/537.36"
+# W3C UA-Reduction compliant Chrome 159 UA + authentic GREASE permutation (seed=159)
+# with specific non-integer full build version in Client Hints (159.0.8154.117).
+UA_CHROME="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36"
+UA_ANDROID="Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Mobile Safari/537.36"
 UA_PASTE="ServerDeepProbe/${CORE_VERSION} (+https://github.com/Stance-git/server-deep-probe)"
-SEC_CH_UA='"Google Chrome";v="136", "Chromium";v="136", "Not.A/Brand";v="99"'
+SEC_CH_UA='"Google Chrome";v="159", "Not/A)Brand";v="8", "Chromium";v="159"'
+SEC_CH_UA_FULL_VERSION="159.0.8154.117"
+SEC_CH_UA_FULL_VERSION_LIST="\"Google Chrome\";v=\"${SEC_CH_UA_FULL_VERSION}\", \"Not/A)Brand\";v=\"8.0.0.0\", \"Chromium\";v=\"${SEC_CH_UA_FULL_VERSION}\""
 
 MAIN_PID=$$
 ORIG_HOME="${HOME:-}"

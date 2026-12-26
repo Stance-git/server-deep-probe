@@ -454,8 +454,12 @@ printf "error code: 1006" >"$TMP_WB"
 [[ "$(classify_cf_waf_response "403" "$TMP_WH" "$TMP_WB")" == "block|ICN|cf_block_403" ]] || { echo "FAIL: CF plain error code: 1006 block"; exit 1; }
 
 printf "HTTP/2 403 \r\nserver: cloudflare\r\ncf-ray: 89abcdef-LAX\r\n\r\n" >"$TMP_WH"
-printf "<html><head><title>Attention Required! | Cloudflare</title></head><body><h1>Sorry, you have been blocked</h1></body></html>" >"$TMP_WB"
-[[ "$(classify_cf_waf_response "403" "$TMP_WH" "$TMP_WB")" == "block|LAX|cf_block_403" ]] || { echo "FAIL: CF Attention Required blocked HTML"; exit 1; }
+printf "<html><head><title>Attention Required! | Cloudflare</title></head><body><h1>Sorry, you have been blocked</h1><script src=\"/cdn-cgi/challenge-platform/scripts/precursor/main.js\"></script></body></html>" >"$TMP_WB"
+[[ "$(classify_cf_waf_response "403" "$TMP_WH" "$TMP_WB")" == "block|LAX|cf_block_403" ]] || { echo "FAIL: CF Attention Required blocked HTML with precursor beacon"; exit 1; }
+
+printf "HTTP/2 403 \r\nserver: cloudflare\r\ncf-ray: 89abcdef-ORD\r\n\r\n" >"$TMP_WH"
+printf "<html><head><title>Attention Required! | Cloudflare</title></head><body>Please complete the security check</body></html>" >"$TMP_WB"
+[[ "$(classify_cf_waf_response "403" "$TMP_WH" "$TMP_WB")" == "challenge|ORD|cf_challenge_403" ]] || { echo "FAIL: CF Attention Required interstitial without hard block"; exit 1; }
 
 printf "HTTP/2 301 \r\nserver: cloudflare\r\nlocation: https://www.example.com/\r\ncf-ray: 89abcdef-SIN\r\n\r\n" >"$TMP_WH"
 : >"$TMP_WB"
@@ -478,6 +482,9 @@ rm -f "$TMP_WH" "$TMP_WB"
 [[ "$(aggregate_cf_waf_quorum "KR" "ICN" "pass|ICN|http_200" "block|ICN|cf_block_403" "err||http_000")" == "captcha|KR||ICN" ]] || { echo "FAIL: CF 1-block 1-pass 1-err conservative captcha"; exit 1; }
 [[ "$(aggregate_cf_waf_quorum "GB" "LHR" "pass|LHR|http_200" "challenge|LHR|cf_mitigated" "err||http_503")" == "captcha|GB||LHR" ]] || { echo "FAIL: CF 1-1 tie conservative captcha"; exit 1; }
 [[ "$(aggregate_cf_waf_quorum "GB" "" "block|FRA|cf_block_403" "block|FRA|cf_block_403" "err||http_000")" == "no|GB||FRA" ]] || { echo "FAIL: CF block quorum + ray colo fallback"; exit 1; }
+[[ "$(aggregate_cf_waf_quorum "US" "DFW" "pass|DFW|http_200" "pass|DFW|http_200" "pass|DFW|http_200" "pass|DFW|http_200" "challenge|DFW|cf_mitigated")" == "pass|US||DFW" ]] || { echo "FAIL: CF 5-zone 1/5 single-site drift must pass"; exit 1; }
+[[ "$(aggregate_cf_waf_quorum "US" "LAX" "challenge|LAX|cf_mitigated" "challenge|LAX|cf_mitigated" "pass|LAX|http_200" "pass|LAX|http_200" "pass|LAX|http_200")" == "captcha|US||LAX" ]] || { echo "FAIL: CF 5-zone >=2/5 challenge threshold"; exit 1; }
+[[ "$UA_CHROME" == *"Chrome/159.0.0.0"* && "$SEC_CH_UA_FULL_VERSION" == "159.0.8154.117" && "$SEC_CH_UA_FULL_VERSION_LIST" == *"159.0.8154.117"* ]] || { echo "FAIL: Chrome 159 UA & full-version client-hint watermark"; exit 1; }
 
 # 6. Narrow-terminal (40-col mobile SSH) spinner prefix truncation & non-wrapping guard
 fit40=$(_fit_spinner_prefix "[网络评测]# 正在执行全球节点单线程测速 ..." 32)

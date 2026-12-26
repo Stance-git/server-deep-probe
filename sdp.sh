@@ -10,7 +10,7 @@
 # ==============================================================================
 
 SCRIPT_NAME="Server DeepProbe"
-CORE_VERSION="v2026.12.26"
+CORE_VERSION="v2026.12.27"
 PROJECT_URL="https://github.com/Stance-git/server-deep-probe"
 
 if ((BASH_VERSINFO[0] < 4)); then
@@ -82,10 +82,14 @@ PROXY_LOCAL=""
 PROXY_REMOTE=""
 PROXY_IS_SOCKS=0
 
-UA_CHROME="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Safari/537.36"
-UA_ANDROID="Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Mobile Safari/537.36"
+# W3C UA-Reduction compliant Chrome 159 UA + authentic GREASE permutation (seed=159)
+# with specific non-integer full build version in Client Hints (159.0.8154.117).
+UA_CHROME="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36"
+UA_ANDROID="Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Mobile Safari/537.36"
 UA_PASTE="ServerDeepProbe/${CORE_VERSION} (+https://github.com/Stance-git/server-deep-probe)"
-SEC_CH_UA='"Google Chrome";v="136", "Chromium";v="136", "Not.A/Brand";v="99"'
+SEC_CH_UA='"Google Chrome";v="159", "Not/A)Brand";v="8", "Chromium";v="159"'
+SEC_CH_UA_FULL_VERSION="159.0.8154.117"
+SEC_CH_UA_FULL_VERSION_LIST="\"Google Chrome\";v=\"${SEC_CH_UA_FULL_VERSION}\", \"Not/A)Brand\";v=\"8.0.0.0\", \"Chromium\";v=\"${SEC_CH_UA_FULL_VERSION}\""
 
 MAIN_PID=$$
 ORIG_HOME="${HOME:-}"
@@ -7573,7 +7577,7 @@ run_module_hardware() {
 #           (Synchronized from ip-quality/ip.sh)
 # ==============================================================================
 
-IP_MOD_VERSION="v2026.12.26"
+IP_MOD_VERSION="v2026.12.27"
 
 # ----------------------------- DNS Unlock Method Check ------------------------
 check_dns_unlock_method() {
@@ -9415,13 +9419,14 @@ probe_media_reddit() {
         fi
     fi
 
-    # Use TLS 1.3 + HTTP/2 matching Chrome 136 JA4 fingerprint so Fastly does not false-flag clean IPs
+    # Use TLS 1.3 + HTTP/2 matching Chrome 159 JA4 fingerprint so Fastly does not false-flag clean IPs
     local home_c chat_resp chat_c html reg=""
     home_c=$(curl_s "$stack" "https://www.reddit.com/" -sSL -o /dev/null --http2 --tlsv1.3 --max-time 8 \
         "${extra_res[@]}" -A "$UA_CHROME" \
         -H "Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8" \
         -H "Accept-Language: en-US,en;q=0.9" \
-        -H "Sec-CH-UA: $SEC_CH_UA" -H "Sec-CH-UA-Mobile: ?0" -H 'Sec-CH-UA-Platform: "Windows"' \
+        -H "Sec-CH-UA: $SEC_CH_UA" -H "Sec-CH-UA-Full-Version-List: $SEC_CH_UA_FULL_VERSION_LIST" \
+        -H "Sec-CH-UA-Mobile: ?0" -H 'Sec-CH-UA-Platform: "Windows"' \
         -H "Sec-Fetch-Dest: document" -H "Sec-Fetch-Mode: navigate" -H "Sec-Fetch-Site: none" -H "Sec-Fetch-User: ?1" \
         -w '%{http_code}' 2>/dev/null || true)
     if [[ -z "$home_c" || "$home_c" == "000" ]]; then
@@ -9433,7 +9438,8 @@ probe_media_reddit() {
         "${extra_res[@]}" -A "$UA_CHROME" \
         -H "Accept: */*" -H "Accept-Language: en-US,en;q=0.9" \
         -H "Referer: https://www.reddit.com/" -H "Origin: https://www.reddit.com" \
-        -H "Sec-CH-UA: $SEC_CH_UA" -H "Sec-CH-UA-Mobile: ?0" -H 'Sec-CH-UA-Platform: "Windows"' \
+        -H "Sec-CH-UA: $SEC_CH_UA" -H "Sec-CH-UA-Full-Version-List: $SEC_CH_UA_FULL_VERSION_LIST" \
+        -H "Sec-CH-UA-Mobile: ?0" -H 'Sec-CH-UA-Platform: "Windows"' \
         -H "Sec-Fetch-Dest: empty" -H "Sec-Fetch-Mode: cors" -H "Sec-Fetch-Site: same-origin" \
         -w "\n%{http_code}" 2>/dev/null || true)
     chat_c=$(printf '%s' "$chat_resp" | tail -n 1 | tr -d '\r')
@@ -9801,7 +9807,8 @@ probe_ai_meta() {
             -H "Accept-Language: en-US,en;q=0.9" \
             -H "Origin: https://www.meta.ai" \
             -H "Referer: https://www.meta.ai/" \
-            -H "Sec-CH-UA: $SEC_CH_UA" -H "Sec-CH-UA-Mobile: ?0" -H 'Sec-CH-UA-Platform: "Windows"' \
+            -H "Sec-CH-UA: $SEC_CH_UA" -H "Sec-CH-UA-Full-Version-List: $SEC_CH_UA_FULL_VERSION_LIST" \
+            -H "Sec-CH-UA-Mobile: ?0" -H 'Sec-CH-UA-Platform: "Windows"' \
             -H "Sec-Fetch-Dest: empty" -H "Sec-Fetch-Mode: cors" -H "Sec-Fetch-Site: same-origin" \
             -d "{\"doc_id\":\"${qid}\",\"variables\":{}}" \
             -w "\n%{http_code}" >"$dst" 2>/dev/null || true
@@ -9820,7 +9827,8 @@ probe_ai_meta() {
         curl_s "$stack" "https://www.instagram.com/" -sSL --max-time 10 -A "$UA_CHROME" \
             -H "Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8" \
             -H "Accept-Language: en-US,en;q=0.9" \
-            -H "Sec-CH-UA: $SEC_CH_UA" -H "Sec-CH-UA-Mobile: ?0" -H 'Sec-CH-UA-Platform: "Windows"' \
+            -H "Sec-CH-UA: $SEC_CH_UA" -H "Sec-CH-UA-Full-Version-List: $SEC_CH_UA_FULL_VERSION_LIST" \
+            -H "Sec-CH-UA-Mobile: ?0" -H 'Sec-CH-UA-Platform: "Windows"' \
             -H "Sec-Fetch-Dest: document" -H "Sec-Fetch-Mode: navigate" -H "Sec-Fetch-Site: none" >"$ig_f" 2>/dev/null || true
     ) &
     wait
@@ -9973,6 +9981,7 @@ probe_web_google_search() {
         -H "Accept: text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8" \
         -H "Accept-Language: en-US,en;q=0.9" \
         -H "Sec-CH-UA: $SEC_CH_UA" \
+        -H "Sec-CH-UA-Full-Version-List: $SEC_CH_UA_FULL_VERSION_LIST" \
         -H "Sec-CH-UA-Mobile: ?0" \
         -H "Sec-CH-UA-Platform: \"Windows\"" \
         -H "Upgrade-Insecure-Requests: 1" \
@@ -9997,6 +10006,7 @@ probe_web_google_search() {
             -H "Accept: text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8" \
             -H "Accept-Language: en-US,en;q=0.9" \
             -H "Sec-CH-UA: $SEC_CH_UA" \
+            -H "Sec-CH-UA-Full-Version-List: $SEC_CH_UA_FULL_VERSION_LIST" \
             -H "Sec-CH-UA-Mobile: ?0" \
             -H "Sec-CH-UA-Platform: \"Windows\"" \
             -H "Upgrade-Insecure-Requests: 1" \
@@ -10049,18 +10059,14 @@ classify_cf_waf_response() {
         return 0
     fi
     if ((is_cf == 1)); then
-        if [[ "$code" == "429" ]] || \
-           { [[ -s "$body_f" ]] && grep -qiE '<title>[[:space:]]*(Just a moment\.\.\.|请稍候\.\.\.)[[:space:]]*</title>' "$body_f" 2>/dev/null; } || \
-           { [[ "$code" =~ ^(403|503)$ && -s "$body_f" ]] && grep -qiE '/cdn-cgi/challenge-platform/|__cf_chl_' "$body_f" 2>/dev/null; }; then
-            printf 'challenge|%s|cf_challenge_%s\n' "$colo" "$code"
-            return 0
-        fi
         if [[ "$code" == "403" && -s "$body_f" ]] && \
            grep -qiE 'error[[:space:]]+(code:[[:space:]]*)?10(05|06|07|08|09|10|15|20)|Sorry,[[:space:]]+you[[:space:]]+have[[:space:]]+been[[:space:]]+blocked|cf-error-details|banned your IP address|banned the Autonomous System Number|Access denied.*Cloudflare Ray ID' "$body_f" 2>/dev/null; then
             printf 'block|%s|cf_block_403\n' "$colo"
             return 0
         fi
-        if [[ -s "$body_f" ]] && grep -qiE '<title>[[:space:]]*Attention Required! \| Cloudflare[[:space:]]*</title>' "$body_f" 2>/dev/null; then
+        if [[ "$code" == "429" ]] || \
+           { [[ -s "$body_f" ]] && grep -qiE '<title>[[:space:]]*(Just a moment\.\.\.|请稍候\.\.\.|Attention Required! \| Cloudflare)[[:space:]]*</title>' "$body_f" 2>/dev/null; } || \
+           { [[ "$code" =~ ^(403|503)$ && -s "$body_f" ]] && grep -qiE '/cdn-cgi/challenge-platform/h/[^"'\''<> ]*/orchestrate/|__cf_chl_' "$body_f" 2>/dev/null; }; then
             printf 'challenge|%s|cf_challenge_%s\n' "$colo" "$code"
             return 0
         fi
@@ -10072,9 +10078,9 @@ classify_cf_waf_response() {
     printf 'err|%s|http_%s\n' "$colo" "${code:-000}"
 }
 
-# Quorum aggregator across independent dual-stack Cloudflare WAF zones (status|loc|method|detail)
-# Combines challenge + block mitigations so mixed hits are never diluted, never fakes pass from cdn-cgi/trace,
-# and tolerates single-site ruleset drift when 2/3 active WAF endpoints return verified 200 OK.
+# Quorum aggregator across 5 independent Tier-1 dual-stack Cloudflare WAF zones (status|loc|method|detail)
+# Flags >= 2/5 mitigations (challenge + block combined), tolerates 1/5 single-site ruleset drift when >= 2 pass,
+# and never fakes pass solely from cdn-cgi/trace when WAF targets fail.
 aggregate_cf_waf_quorum() {
     local cf_loc="$1" cf_colo="$2"
     shift 2
@@ -10114,13 +10120,28 @@ probe_web_cloudflare_edge() {
     local stack="$1" out="$2"
     local -a cf_targets=(
         "https://www.patreon.com/"
-        "https://character.ai/"
-        "https://medium.com/"
-        "https://www.udemy.com/"
-        "https://itch.io/"
+        "https://www.kickstarter.com/"
+        "https://www.perplexity.ai/"
+        "https://www.capterra.com/"
+        "https://www.pexels.com/"
     )
-    local -a comp_arg=()
+    local -a comp_arg=() tls_args=()
     curl_q --compressed -V >/dev/null 2>&1 && comp_arg=(--compressed)
+    # Normalize TLS ciphers/curves + HTTP/1.1 across OpenSSL 1.1.1/3.0/3.5 & old nghttp2 builds
+    # so Cloudflare measures pure IP/ASN threat reputation rather than host libcurl version.
+    local c_ver=""
+    c_ver=$(curl_q -V 2>/dev/null || true)
+    curl_q --http1.1 -V >/dev/null 2>&1 && tls_args+=(--http1.1)
+    if [[ "$c_ver" == *"OpenSSL/"* || "$c_ver" == *"BoringSSL"* || "$c_ver" == *"LibreSSL/"* ]]; then
+        local ciph12="ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305:ECDHE-RSA-AES128-SHA:ECDHE-RSA-AES256-SHA:AES128-GCM-SHA256:AES256-GCM-SHA384:AES128-SHA:AES256-SHA"
+        local ciph13="TLS_AES_128_GCM_SHA256:TLS_AES_256_GCM_SHA384:TLS_CHACHA20_POLY1305_SHA256"
+        curl_q --ciphers "$ciph12" -V >/dev/null 2>&1 && tls_args+=(--ciphers "$ciph12")
+        curl_q --curves "X25519:P-256:P-384" -V >/dev/null 2>&1 && tls_args+=(--curves "X25519:P-256:P-384")
+        if [[ "$c_ver" == *"OpenSSL/"* || "$c_ver" == *"BoringSSL"* ]]; then
+            curl_q --tls13-ciphers "$ciph13" -V >/dev/null 2>&1 && tls_args+=(--tls13-ciphers "$ciph13")
+        fi
+    fi
+
     local trace_f="${out}.tr" idx
     (
         curl_s "$stack" "https://www.cloudflare.com/cdn-cgi/trace" \
@@ -10131,10 +10152,11 @@ probe_web_cloudflare_edge() {
             local t_url="${cf_targets[$idx]}"
             local h_f="${out}.h${idx}" b_f="${out}.b${idx}" r_f="${out}.r${idx}" t_code="" t_rc=0
             t_code=$(curl_s "$stack" "$t_url" \
-                "${comp_arg[@]}" -sS -o "$b_f" -D "$h_f" --max-time 8 -A "$UA_CHROME" \
+                "${comp_arg[@]}" "${tls_args[@]}" -sS -o "$b_f" -D "$h_f" --max-time 8 -A "$UA_CHROME" \
                 -H "Accept: text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8" \
                 -H "Accept-Language: en-US,en;q=0.9" \
                 -H "Sec-CH-UA: $SEC_CH_UA" \
+                -H "Sec-CH-UA-Full-Version-List: $SEC_CH_UA_FULL_VERSION_LIST" \
                 -H "Sec-CH-UA-Mobile: ?0" \
                 -H "Sec-CH-UA-Platform: \"Windows\"" \
                 -H "Upgrade-Insecure-Requests: 1" \
@@ -10157,22 +10179,22 @@ probe_web_cloudflare_edge() {
     rm -f "$trace_f"
 
     local -a verdicts=()
-    local dns6_fails=0 total_t=${#cf_targets[@]}
+    local unreach6_fails=0 total_t=${#cf_targets[@]}
     for idx in "${!cf_targets[@]}"; do
         local r_f="${out}.r${idx}"
         if [[ -f "$r_f" ]]; then
             local v_part c_part d_part rc_part
             IFS='|' read -r v_part c_part d_part rc_part <"$r_f"
             verdicts+=("${v_part}|${c_part}|${d_part}")
-            [[ "$rc_part" == "6" ]] && ((dns6_fails++))
+            [[ "$rc_part" =~ ^(6|7)$ ]] && ((unreach6_fails++))
             rm -f "$r_f"
         fi
     done
 
     local agg_st="" agg_loc="" agg_mth="" agg_det=""
     IFS='|' read -r agg_st agg_loc agg_mth agg_det <<<"$(aggregate_cf_waf_quorum "$cf_loc" "$cf_colo" "${verdicts[@]}")"
-    if [[ "$agg_st" == "bad" && "$stack" == "6" && -z "$cf_loc" && $dns6_fails -eq $total_t ]]; then
-        write_media_res "$out" "noipv6" "" "" "no_aaaa"
+    if [[ "$agg_st" == "bad" && "$stack" == "6" && -z "$cf_loc" && $unreach6_fails -eq $total_t ]]; then
+        write_media_res "$out" "noipv6" "" "" "no_ipv6"
     else
         write_media_res "$out" "$agg_st" "$agg_loc" "$agg_mth" "$agg_det"
     fi
@@ -10288,7 +10310,8 @@ probe_reg_hulu_us() {
     resp=$(curl_s "$stack" "https://www.hulu.com/welcome" -sSL --compressed --max-time 8 -A "$UA_CHROME" \
         -H "Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8" \
         -H "Accept-Language: en-US,en;q=0.9" \
-        -H "Sec-CH-UA: $SEC_CH_UA" -H "Sec-CH-UA-Mobile: ?0" -H 'Sec-CH-UA-Platform: "Windows"' \
+        -H "Sec-CH-UA: $SEC_CH_UA" -H "Sec-CH-UA-Full-Version-List: $SEC_CH_UA_FULL_VERSION_LIST" \
+        -H "Sec-CH-UA-Mobile: ?0" -H 'Sec-CH-UA-Platform: "Windows"' \
         -H "Sec-Fetch-Dest: document" -H "Sec-Fetch-Mode: navigate" -H "Sec-Fetch-Site: none" \
         -w "\n_META_:%{http_code}|%{url_effective}" 2>/dev/null) || rc=$?
     meta=$(printf '%s\n' "$resp" | grep '^_META_:' | tail -n 1 | tr -d '\r')
@@ -10440,7 +10463,8 @@ probe_reg_hulujp() {
     resp=$(curl_s "$stack" "https://id.hulu.jp/" -sSL --compressed --max-time 8 -A "$UA_CHROME" \
         -H "Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8" \
         -H "Accept-Language: ja,en-US;q=0.9,en;q=0.8" \
-        -H "Sec-CH-UA: $SEC_CH_UA" -H "Sec-CH-UA-Mobile: ?0" -H 'Sec-CH-UA-Platform: "Windows"' \
+        -H "Sec-CH-UA: $SEC_CH_UA" -H "Sec-CH-UA-Full-Version-List: $SEC_CH_UA_FULL_VERSION_LIST" \
+        -H "Sec-CH-UA-Mobile: ?0" -H 'Sec-CH-UA-Platform: "Windows"' \
         -H "Sec-Fetch-Dest: document" -H "Sec-Fetch-Mode: navigate" -H "Sec-Fetch-Site: none" \
         -w "\n_META_:%{http_code}|%{url_effective}" 2>/dev/null || true)
     meta=$(printf '%s\n' "$resp" | grep '^_META_:' | tail -n 1 | tr -d '\r' || true)

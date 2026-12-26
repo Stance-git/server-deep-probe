@@ -530,6 +530,25 @@ for _uslot in eu na_ec na_w ap_ea; do
     done <<<"$_ucands"
 done
 
+# 9. Verify Meta AI real-browser GraphQL classifier & CN/crawler false-positive guards
+_meta_rsc_ok='\''e5:{\"isAllowed\":true,\"blockReason\":null,\"tosRegion\":\"ROW\"}'\''
+_meta_rsc_qid='\''\"preloads\":{\"{\\\"queryId\\\":\\\"d5ff0463f8b75bb1fef52160099fcd8c\\\",\\\"variables\\\":{}}\":{\"variables\":{},\"promise\":\"$@bf\",\"persist\":false}},\"serverParamsMap\":{\"EctoLoggedOutSettingsMenuQuery\":{}}'\''
+_meta_gql_geo='\''{"errors":[{"message":"Unexpected error.","path":["viewer","tosRegion"],"extensions":{"code":"INTERNAL_SERVER_ERROR","cause":"geo_restricted"}}],"data":{"viewer":{"__typename":"LoggedOutViewerContext","id":null,"tosRegion":null}}}'\''
+_meta_gql_uk='\''{"data":{"viewer":{"__typename":"LoggedOutViewerContext","id":null,"tosRegion":"UK"}}}'\''
+_meta_gql_row='\''{"data":{"viewer":{"__typename":"LoggedOutViewerContext","id":null,"tosRegion":"ROW"}}}'\''
+[[ "$(extract_meta_ai_settings_query_id "$_meta_rsc_qid")" == "d5ff0463f8b75bb1fef52160099fcd8c" ]] || { echo "FAIL: extract_meta_ai_settings_query_id"; exit 1; }
+[[ "$(classify_meta_ai_probe 4 native CN 200 "$_meta_gql_geo" 200 "$_meta_rsc_ok")" == "cn|CN||CN" ]] || { echo "FAIL: Meta AI CN geo_restricted must override Twitterbot isAllowed:true"; exit 1; }
+[[ "$(classify_meta_ai_probe 4 native RU 200 "$_meta_gql_geo" 200 "$_meta_rsc_ok")" == "no|RU||RU" ]] || { echo "FAIL: Meta AI RU geo_restricted"; exit 1; }
+[[ "$(classify_meta_ai_probe 4 native GB 200 "$_meta_gql_uk" 200 "$_meta_rsc_ok")" == "yes|GB|native|GB" ]] || { echo "FAIL: Meta AI UK allow"; exit 1; }
+[[ "$(classify_meta_ai_probe 4 native HK 200 "$_meta_gql_row" 200 "$_meta_rsc_ok")" == "yes|HK|native|HK" ]] || { echo "FAIL: Meta AI HK ROW allow"; exit 1; }
+[[ "$(classify_meta_ai_probe 4 dns CN 200 "$_meta_gql_row" 200 "$_meta_rsc_ok")" == "yes||dns|" ]] || { echo "FAIL: Meta AI DNS-unlock over CN IG must not stamp CN"; exit 1; }
+[[ "$(classify_meta_ai_probe 4 dns CN 200 "$_meta_gql_uk" 200 "$_meta_rsc_ok")" == "yes|GB|dns|GB" ]] || { echo "FAIL: Meta AI DNS-unlock UK over CN IG"; exit 1; }
+[[ "$(classify_meta_ai_probe 4 native CN 403 "" 200 "$_meta_rsc_ok")" == "cn|CN||CN" ]] || { echo "FAIL: Meta AI fallback must not let crawler SSR override CN"; exit 1; }
+[[ "$(classify_meta_ai_probe 4 native RU 403 "" 200 "$_meta_rsc_ok")" == "no|RU||RU" ]] || { echo "FAIL: Meta AI fallback must not let crawler SSR override RU"; exit 1; }
+[[ "$(classify_meta_ai_probe 4 native US 403 "" 200 "$_meta_rsc_ok")" == "yes|US|native|US" ]] || { echo "FAIL: Meta AI fallback US allow"; exit 1; }
+[[ "$(classify_meta_ai_probe 4 native US 429 "" 200 "$_meta_rsc_ok")" == "limited|US||US" ]] || { echo "FAIL: Meta AI GraphQL 429 limited"; exit 1; }
+[[ "$(classify_meta_ai_probe 6 native "" 000 "" 000 "")" == "noipv6|||" ]] || { echo "FAIL: Meta AI IPv6 unreachable noipv6"; exit 1; }
+
 cleanup_all
 [[ ! -e "$WORK_ROOT" ]] || { echo "FAIL: cleanup_all left WORK_ROOT behind"; exit 1; }
 '

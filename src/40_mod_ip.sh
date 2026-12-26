@@ -2083,12 +2083,166 @@ probe_ai_grok() {
     fi
 }
 
+# Extract live persisted queryId for EctoLoggedOutSettingsMenuQuery from www.meta.ai RSC HTML
+extract_meta_ai_settings_query_id() {
+    local html="$1"
+    local qid=""
+    if [[ -n "$html" ]]; then
+        qid=$(printf '%s' "$html" \
+            | grep -oE 'queryId\\*":\\*"[0-9a-f]{32}.{0,260}EctoLoggedOutSettingsMenuQuery' \
+            | head -n 1 | grep -oE '[0-9a-f]{32}' | head -n 1 || true)
+    fi
+    printf '%s' "$qid"
+}
+
+# Pure classifier for Meta AI unlock & Meta Geo probe (returns: st|reg|mth|ext)
+# Prefers real-browser POST /api/graphql (viewer.tosRegion / extensions.cause=geo_restricted)
+# over Twitterbot/1.0 homepage SSR, because crawler UAs bypass Meta's backend geo-restriction
+# check and can report isAllowed:true + tosRegion:ROW even on CN-tagged / geo-blocked IPs.
+classify_meta_ai_probe() {
+    local stack="$1" mth="$2" ig_cc="$3" gql_code="$4" gql_body="$5" ai_code="$6" ai_body="$7"
+
+    local gql_verdict="unknown" gql_tos_cc="" gql_cause="" gql_vtype="" gql_tos=""
+    if [[ "$gql_code" == "429" ]]; then
+        gql_verdict="limited"
+    elif [[ "$gql_code" == "200" && -n "$gql_body" ]]; then
+        local gql_parsed=""
+        gql_parsed=$(jq -r '
+            def clean(x): (x // "" | tostring | gsub("[|\r\n]"; ""));
+            [
+                clean((.errors // []) | map(.extensions.cause // .extensions.code // .code // "") | join(",")),
+                clean(.data.viewer.__typename),
+                clean(.data.viewer.tosRegion)
+            ] | join("|")
+        ' <<<"$gql_body" 2>/dev/null || true)
+        IFS='|' read -r gql_cause gql_vtype gql_tos <<<"$gql_parsed"
+        local gql_cause_lc="${gql_cause,,}" gql_body_lc="${gql_body,,}"
+        if [[ "$gql_cause_lc" == *"geo_restricted"* || "$gql_cause_lc" == *"geo_blocked"* || \
+              "$gql_cause_lc" == *"country_blocked"* || "$gql_cause_lc" == *"region_blocked"* || \
+              "$gql_body_lc" == *'"cause":"geo_restricted"'* || "$gql_body_lc" == *'"cause": "geo_restricted"'* ]]; then
+            gql_verdict="geo_blocked"
+        elif [[ -n "$gql_vtype" && "$gql_tos" =~ ^[A-Z]{2,3}$ ]]; then
+            gql_verdict="allowed"
+            gql_tos_cc="$gql_tos"
+            [[ "$gql_tos_cc" == "UK" ]] && gql_tos_cc="GB"
+            [[ "$gql_tos_cc" == "EU" || "$gql_tos_cc" == "ROW" ]] && gql_tos_cc=""
+        fi
+    fi
+
+    local ssr_allowed="" ssr_tos_cc="" ssr_geo_blocked=0
+    if [[ -n "$ai_body" ]]; then
+        ssr_allowed=$(printf '%s' "$ai_body" | grep -oE '\\?"isAllowed\\?":(true|false)' | head -n 1 | grep -oE '(true|false)' || true)
+        ssr_tos_cc=$(printf '%s' "$ai_body" | grep -oE '\\?"isAllowed\\?":(true|false),\\?"blockReason\\?":[^,]+,\\?"tosRegion\\?":\\?"[A-Z]{2,3}\\?"' | head -n 1 | grep -oE '[A-Z]{2,3}\\?"$' | tr -d '\\"' || true)
+        [[ "$ssr_tos_cc" == "UK" ]] && ssr_tos_cc="GB"
+        [[ "$ssr_tos_cc" == "EU" || "$ssr_tos_cc" == "ROW" ]] && ssr_tos_cc=""
+        if [[ "$ssr_allowed" == "false" || "$ai_body" == *"AbraGeoBlockedErrorRoot"* || "${ai_body,,}" == *"not yet available in your country"* ]]; then
+            ssr_geo_blocked=1
+        fi
+    fi
+
+    local tos_cc="${gql_tos_cc:-$ssr_tos_cc}"
+    local meta_cc=""
+    if [[ "$gql_verdict" == "allowed" ]]; then
+        if [[ -n "$gql_tos_cc" ]]; then
+            meta_cc="$gql_tos_cc"
+        elif [[ -n "$ig_cc" ]]; then
+            # Never stamp an unsupported/CN direct-IP Instagram country onto an unlocked Meta AI row
+            # (e.g. DNS-unlocked www.meta.ai over a CN/sanctioned egress IP)
+            case "$ig_cc" in
+                CN|MO|RU|BY|IR|KP|SY|CU) meta_cc="" ;;
+                *) meta_cc="$ig_cc" ;;
+            esac
+        else
+            meta_cc="$ssr_tos_cc"
+        fi
+        printf 'yes|%s|%s|%s\n' "$meta_cc" "$mth" "$meta_cc"
+        return 0
+    fi
+
+    meta_cc="${ig_cc:-$tos_cc}"
+
+    if [[ "$gql_verdict" == "geo_blocked" ]]; then
+        if [[ "$meta_cc" == "CN" ]]; then
+            printf 'cn|CN||CN\n'
+        else
+            printf 'no|%s||%s\n' "$meta_cc" "$meta_cc"
+        fi
+        return 0
+    fi
+
+    if [[ "$gql_verdict" == "limited" ]]; then
+        printf 'limited|%s||%s\n' "$meta_cc" "$meta_cc"
+        return 0
+    fi
+
+    # Fallback when real-browser /api/graphql could not return a decisive verdict
+    if [[ ( -z "$gql_code" || "$gql_code" == "000" ) && ( -z "$ai_code" || "$ai_code" == "000" ) ]]; then
+        if [[ "$stack" == "6" && -z "$meta_cc" ]]; then
+            printf 'noipv6|||\n'
+        else
+            printf 'bad|%s||%s\n' "$meta_cc" "$meta_cc"
+        fi
+        return 0
+    fi
+
+    if ((ssr_geo_blocked == 1)); then
+        if [[ "$meta_cc" == "CN" ]]; then
+            printf 'cn|CN||CN\n'
+        else
+            printf 'no|%s||%s\n' "$meta_cc" "$meta_cc"
+        fi
+        return 0
+    fi
+
+    # Never let crawler-UA SSR isAllowed:true override confirmed Meta GeoIP CN or sanctioned regions
+    if [[ "$meta_cc" == "CN" ]]; then
+        printf 'cn|CN||CN\n'
+        return 0
+    fi
+    case "$meta_cc" in
+        MO|RU|BY|IR|KP|SY|CU)
+            printf 'no|%s||%s\n' "$meta_cc" "$meta_cc"
+            return 0 ;;
+    esac
+
+    if [[ "$ssr_allowed" == "true" ]]; then
+        [[ -n "$ssr_tos_cc" ]] && meta_cc="$ssr_tos_cc"
+        printf 'yes|%s|%s|%s\n' "$meta_cc" "$mth" "$meta_cc"
+    elif [[ "$ai_code" == "200" && ( "$ai_body" == *"KadabraRootContainer"* || "$ai_body" == *"AbraRoot"* ) ]]; then
+        printf 'yes|%s|%s|%s\n' "$meta_cc" "$mth" "$meta_cc"
+    elif [[ "$ai_code" == "403" || "$ai_code" == "451" || "$gql_code" == "403" || "$gql_code" == "451" ]]; then
+        printf 'no|%s||%s\n' "$meta_cc" "$meta_cc"
+    elif [[ "$ai_code" == "429" ]]; then
+        printf 'limited|%s||%s\n' "$meta_cc" "$meta_cc"
+    else
+        printf 'bad|%s||%s\n' "$meta_cc" "$meta_cc"
+    fi
+}
+
 probe_ai_meta() {
     local stack="$1" out="$2"
     local mth
     mth=$(check_dns_unlock_method "www.meta.ai")
-    local ai_f="${out}.ai" ig_f="${out}.ig"
+    local default_qid="d5ff0463f8b75bb1fef52160099fcd8c"
+    local gql_f="${out}.gql" ai_f="${out}.ai" ig_f="${out}.ig"
 
+    _fetch_meta_ai_graphql() {
+        local qid="$1" dst="$2"
+        curl_s "$stack" "https://www.meta.ai/api/graphql" -sS --max-time 10 -A "$UA_CHROME" \
+            -H "Content-Type: application/json" \
+            -H "Accept: application/json" \
+            -H "Accept-Language: en-US,en;q=0.9" \
+            -H "Origin: https://www.meta.ai" \
+            -H "Referer: https://www.meta.ai/" \
+            -H "Sec-CH-UA: $SEC_CH_UA" -H "Sec-CH-UA-Mobile: ?0" -H 'Sec-CH-UA-Platform: "Windows"' \
+            -H "Sec-Fetch-Dest: empty" -H "Sec-Fetch-Mode: cors" -H "Sec-Fetch-Site: same-origin" \
+            -d "{\"doc_id\":\"${qid}\",\"variables\":{}}" \
+            -w "\n%{http_code}" >"$dst" 2>/dev/null || true
+    }
+
+    (
+        _fetch_meta_ai_graphql "$default_qid" "$gql_f"
+    ) &
     (
         curl_s "$stack" "https://www.meta.ai/" -sSL --max-time 10 -A "Twitterbot/1.0" \
             -H "Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8" \
@@ -2104,10 +2258,11 @@ probe_ai_meta() {
     ) &
     wait
 
-    local resp="" ig_body="" code="" body="" meta_cc="" ig_cc="" is_allowed="" tos_reg=""
+    local gql_resp="" resp="" ig_body="" gql_code="" gql_body="" code="" body="" ig_cc=""
+    [[ -f "$gql_f" ]] && gql_resp=$(cat "$gql_f")
     [[ -f "$ai_f" ]] && resp=$(cat "$ai_f")
     [[ -f "$ig_f" ]] && ig_body=$(cat "$ig_f")
-    rm -f "$ai_f" "$ig_f"
+    rm -f "$gql_f" "$ai_f" "$ig_f"
 
     if [[ -n "$ig_body" ]]; then
         ig_cc=$(printf '%s' "$ig_body" | sed -n 's/.*"PolarisSiteData",\[\],{[^}]*"country_code":"\([A-Z]\{2\}\)".*/\1/p' | head -n 1)
@@ -2117,56 +2272,34 @@ probe_ai_meta() {
         code=$(printf '%s' "$resp" | tail -n 1 | tr -d '\r')
         body=$(printf '%s' "$resp" | sed '$d')
     fi
-    if [[ -n "$body" ]]; then
-        is_allowed=$(printf '%s' "$body" | grep -oE '\\?"isAllowed\\?":(true|false)' | head -n 1 | grep -oE '(true|false)' || true)
-        tos_reg=$(printf '%s' "$body" | grep -oE '\\?"isAllowed\\?":(true|false),\\?"blockReason\\?":[^,]+,\\?"tosRegion\\?":\\?"[A-Z]{2,3}\\?"' | head -n 1 | grep -oE '[A-Z]{2,3}\\?"$' | tr -d '\\"' || true)
-        [[ "$tos_reg" == "UK" ]] && tos_reg="GB"
-        [[ "$tos_reg" == "EU" || "$tos_reg" == "ROW" ]] && tos_reg=""
+
+    if [[ -n "$gql_resp" ]]; then
+        gql_code=$(printf '%s' "$gql_resp" | tail -n 1 | tr -d '\r')
+        gql_body=$(printf '%s' "$gql_resp" | sed '$d')
     fi
 
-    if [[ "$is_allowed" == "true" && -n "$tos_reg" ]]; then
-        meta_cc="$tos_reg"
-    else
-        meta_cc="${ig_cc:-$tos_reg}"
-    fi
-
-    if [[ -z "$code" || "$code" == "000" ]]; then
-        [[ "$stack" == "6" && -z "$meta_cc" ]] && write_media_res "$out" "noipv6" "" "" "" || write_media_res "$out" "bad" "$meta_cc" "" "$meta_cc"
-        return
-    fi
-
-    if [[ "$is_allowed" == "false" || "$body" == *"AbraGeoBlockedErrorRoot"* || "${body,,}" == *"not yet available in your country"* ]]; then
-        if [[ "$meta_cc" == "CN" ]]; then
-            write_media_res "$out" "cn" "CN" "" "CN"
-        else
-            write_media_res "$out" "no" "$meta_cc" "" "$meta_cc"
+    # Self-heal if Meta ever rotates the persisted EctoLoggedOutSettingsMenuQuery doc_id
+    if [[ "$gql_code" == "400" || ( "$gql_code" == "200" && "$gql_body" != *"LoggedOutViewerContext"* && "${gql_body,,}" != *"geo_restricted"* ) ]]; then
+        local fresh_qid=""
+        fresh_qid=$(extract_meta_ai_settings_query_id "$body")
+        if [[ -n "$fresh_qid" && "$fresh_qid" != "$default_qid" ]]; then
+            local retry_f="${out}.gql2"
+            _fetch_meta_ai_graphql "$fresh_qid" "$retry_f"
+            if [[ -f "$retry_f" ]]; then
+                gql_resp=$(cat "$retry_f")
+                rm -f "$retry_f"
+                if [[ -n "$gql_resp" ]]; then
+                    gql_code=$(printf '%s' "$gql_resp" | tail -n 1 | tr -d '\r')
+                    gql_body=$(printf '%s' "$gql_resp" | sed '$d')
+                fi
+            fi
         fi
-        return
-    elif [[ "$is_allowed" == "true" ]]; then
-        write_media_res "$out" "yes" "$meta_cc" "$mth" "$meta_cc"
-        return
     fi
 
-    if [[ "$meta_cc" == "CN" ]]; then
-        write_media_res "$out" "cn" "CN" "" "CN"
-        return
-    fi
-
-    case "$meta_cc" in
-        HK|MO|RU|BY|IR|KP|SY|CU)
-            write_media_res "$out" "no" "$meta_cc" "" "$meta_cc"
-            return ;;
-    esac
-
-    if [[ "$code" == "200" && ( "$body" == *"KadabraRootContainer"* || "$body" == *"AbraRoot"* ) ]]; then
-        write_media_res "$out" "yes" "$meta_cc" "$mth" "$meta_cc"
-    elif [[ "$code" == "403" || "$code" == "451" ]]; then
-        write_media_res "$out" "no" "$meta_cc" "" "$meta_cc"
-    elif [[ "$code" == "429" ]]; then
-        write_media_res "$out" "limited" "$meta_cc" "" "$meta_cc"
-    else
-        write_media_res "$out" "bad" "$meta_cc" "" "$meta_cc"
-    fi
+    local verdict="" st="" reg="" out_mth="" ext=""
+    verdict=$(classify_meta_ai_probe "$stack" "$mth" "$ig_cc" "$gql_code" "$gql_body" "$code" "$body")
+    IFS='|' read -r st reg out_mth ext <<<"$verdict"
+    write_media_res "$out" "$st" "$reg" "$out_mth" "$ext"
 }
 
 # ==============================================================================

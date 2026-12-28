@@ -6,7 +6,7 @@
 #           (Synchronized from ip-quality/ip.sh)
 # ==============================================================================
 
-IP_MOD_VERSION="v2026.12.27"
+IP_MOD_VERSION="v2026.12.28"
 
 # ----------------------------- DNS Unlock Method Check ------------------------
 check_dns_unlock_method() {
@@ -1775,31 +1775,171 @@ probe_media_youtube() {
     fi
 }
 
+# Pure classifier for Amazon Prime Video storefront HTTP response (returns: status|region|method|detail)
+# Handles DVWebNode/Fogg ATVServiceRestricted roadblocks (/servicerestricted), legacy isServiceRestricted,
+# sanctioned/suspended territories, Amazon bot CAPTCHA / AWS WAF challenges, CloudFront 5xx, and off-site redirects.
+classify_amazon_pv_response() {
+    local stack="$1" mth="$2" code="${3:-000}" eff_url="$4" hdr_f="$5" body_f="$6"
+
+    if [[ -z "$code" || "$code" == "000" ]]; then
+        [[ "$stack" == "6" ]] && printf 'noipv6|||http_000\n' || printf 'bad|||http_000\n'
+        return 0
+    fi
+
+    local last_hdr="" waf_act=""
+    if [[ -n "$hdr_f" && -f "$hdr_f" ]]; then
+        last_hdr=$(extract_last_http_headers "$hdr_f")
+        if [[ -n "$last_hdr" ]]; then
+            waf_act=$(LC_ALL=C awk 'tolower($1)=="x-amzn-waf-action:" { sub(/^[^:]+:[ \t]*/, "", $0); print tolower($0); exit }' <<<"$last_hdr")
+        fi
+    fi
+
+    # Guard against captive portals / transparent MITM redirects leaving Prime Video & Amazon domains
+    if [[ -n "$eff_url" ]]; then
+        local eff_lc="${eff_url,,}"
+        if ! [[ "$eff_lc" =~ ^https?://([^/?#]+\.)?(primevideo\.com|amazon\.[a-z.]+)([/:?#]|$) ]]; then
+            printf 'bad|||offsite_redirect\n'
+            return 0
+        fi
+    fi
+
+    # Extract territory from RequestContext (present on both storefront and ATVServiceRestricted pages)
+    local reg=""
+    if [[ -n "$body_f" && -s "$body_f" ]]; then
+        reg=$(LC_ALL=C grep -oE '\\?"currentTerritory\\?"[[:space:]]*:[[:space:]]*\\?"[A-Za-z]{2}\\?"' "$body_f" 2>/dev/null \
+            | head -n 1 | grep -oE '[A-Za-z]{2}\\?"$' | tr -d '\\"' || true)
+        reg="${reg^^}"
+        [[ "$reg" == "UK" ]] && reg="GB"
+        [[ "$reg" =~ ^(XX|ZZ|EU|AP)$ ]] && reg=""
+    fi
+
+    # 1. Amazon automated-access CAPTCHA / AWS WAF JS or CAPTCHA challenge
+    if [[ "$waf_act" == *"captcha"* || "$waf_act" == *"challenge"* || "$code" == "202" || "$code" == "429" ]] || \
+       { [[ -n "$body_f" && -s "$body_f" ]] && LC_ALL=C grep -qiE 'api-services-support@amazon\.com|/errors/validateCaptcha|opfcaptcha\.amazon\.com|awsWafCookieDomainList|gokuProps' "$body_f" 2>/dev/null; }; then
+        printf 'captcha|%s||amazon_waf\n' "$reg"
+        return 0
+    fi
+
+    # 2. Explicit AWS WAF / HTTP geo or IP hard block
+    if [[ "$waf_act" == *"block"* || "$code" == "403" || "$code" == "451" ]]; then
+        if [[ "$reg" == "CN" ]]; then
+            printf 'cn|CN||http_%s\n' "$code"
+        else
+            printf 'no|%s||http_%s\n' "$reg" "$code"
+        fi
+        return 0
+    fi
+
+    # 3. Service-restricted roadblock:
+    #    - Followed URL path segment /servicerestricted (e.g. /servicerestricted or /region/eu/ServiceRestricted)
+    #    - Modern DVWebNode/Fogg pageType ATVServiceRestricted / route service-restricted-roadblock
+    #    - Legacy "isServiceRestricted": true
+    local is_restricted=0
+    if [[ -n "$eff_url" ]]; then
+        local url_no_q="${eff_url%%\?*}"
+        url_no_q="${url_no_q%%#*}"
+        local path_only="${url_no_q#*://}"
+        if [[ "$path_only" == */* ]]; then
+            path_only="/${path_only#*/}"
+        else
+            path_only="/"
+        fi
+        if [[ "${path_only,,}" =~ (^|/)servicerestricted(/|$) ]] && [[ "$code" =~ ^2[0-9]{2}$ ]]; then
+            is_restricted=1
+        fi
+    fi
+    if ((is_restricted == 0)) && [[ -n "$body_f" && -s "$body_f" ]]; then
+        if LC_ALL=C grep -qE "pageType['\"\\\\[:space:]:]+ATVServiceRestricted|\"name\"[[:space:]]*:[[:space:]]*\"service-restricted-roadblock\"|\"path\"[[:space:]]*:[[:space:]]*\"(/hp/video)?/servicerestricted\"|\\\\?\"isServiceRestricted\\\\?\"[[:space:]]*:[[:space:]]*true([^A-Za-z0-9_]|$)" "$body_f" 2>/dev/null; then
+            is_restricted=1
+        fi
+    fi
+    if ((is_restricted == 1)); then
+        if [[ "$reg" == "CN" ]]; then
+            printf 'cn|CN||service_restricted\n'
+        else
+            printf 'no|%s||service_restricted\n' "$reg"
+        fi
+        return 0
+    fi
+
+    # 4. Transient upstream / CloudFront 5xx or non-200 errors (e.g. 503 Website Temporarily Unavailable)
+    if [[ "$code" != "200" || ! -s "$body_f" ]]; then
+        printf 'bad|%s||http_%s\n' "$reg" "$code"
+        return 0
+    fi
+
+    # 5. Embargoed / officially suspended Prime Video territories guard
+    case "$reg" in
+        CN)
+            printf 'cn|CN||restricted_territory\n'
+            return 0 ;;
+        CU|IR|KP|SY|RU|BY)
+            printf 'no|%s||restricted_territory\n' "$reg"
+            return 0 ;;
+    esac
+
+    if [[ -n "$reg" ]]; then
+        printf 'yes|%s|%s|http_200\n' "$reg" "$mth"
+        return 0
+    fi
+
+    if LC_ALL=C grep -qiE 'Website Temporarily Unavailable|Service Unavailable' "$body_f" 2>/dev/null; then
+        printf 'bad|||pv_unavailable\n'
+    elif LC_ALL=C grep -qiE 'dv-web-global-store-data|DVWebNode|primevideo' "$body_f" 2>/dev/null; then
+        printf 'no|||missing_territory\n'
+    else
+        printf 'bad|||unrecognized_200\n'
+    fi
+}
+
 probe_media_amazon() {
     local stack="$1" out="$2"
     if [[ "$stack" == "6" && -z "$(resolve_aaaa "www.primevideo.com")" ]]; then
-        write_media_res "$out" "noipv6" "" ""
-        return
+        write_media_res "$out" "noipv6" "" "" "no_aaaa"
+        return 0
     fi
     local mth
     mth=$(check_dns_unlock_method "www.primevideo.com")
-    local body rc=0
-    body=$(curl_s "$stack" "https://www.primevideo.com" -sSL --max-time 10 -A "$UA_CHROME" 2>/dev/null) || rc=$?
-    if [[ -z "$body" ]]; then
-        [[ "$stack" == "6" && $rc -eq 6 ]] && write_media_res "$out" "noipv6" "" "" || write_media_res "$out" "bad" "" ""
-        return
-    fi
-    if [[ "$body" == *'"isServiceRestricted":true'* ]]; then
-        write_media_res "$out" "no" "" ""
-        return
-    fi
-    local reg
-    reg=$(printf '%s' "$body" | grep -oE '"currentTerritory"[[:space:]]*:[[:space:]]*"[A-Z]{2}"' | head -n 1 | cut -d'"' -f4)
-    if [[ -n "$reg" ]]; then
-        write_media_res "$out" "yes" "$reg" "$mth"
+
+    local hdr_f="${out}.h" body_f="${out}.b"
+    local meta="" code="" eff_url="" rc=0
+    for _ in 1 2; do
+        rm -f "$hdr_f" "$body_f"
+        rc=0
+        meta=$(curl_s "$stack" "https://www.primevideo.com/" \
+            -sSL --compressed -o "$body_f" -D "$hdr_f" --max-time 10 -A "$UA_CHROME" \
+            -H "Accept: text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8" \
+            -H "Accept-Language: en-US,en;q=0.9" \
+            -H "Sec-CH-UA: $SEC_CH_UA" \
+            -H "Sec-CH-UA-Full-Version-List: $SEC_CH_UA_FULL_VERSION_LIST" \
+            -H "Sec-CH-UA-Mobile: ?0" \
+            -H "Sec-CH-UA-Platform: \"Windows\"" \
+            -H "Upgrade-Insecure-Requests: 1" \
+            -H "Sec-Fetch-Dest: document" \
+            -H "Sec-Fetch-Mode: navigate" \
+            -H "Sec-Fetch-Site: none" \
+            -H "Sec-Fetch-User: ?1" \
+            -w "%{http_code}|%{url_effective}" 2>/dev/null) || rc=$?
+        code="${meta%%|*}"
+        eff_url=""
+        [[ "$meta" == *"|"* ]] && eff_url="${meta#*|}"
+        if [[ -n "$code" && "$code" != "000" && ! "$code" =~ ^5[0-9]{2}$ ]]; then
+            break
+        fi
+        if [[ -s "$body_f" ]] && LC_ALL=C grep -qiE 'api-services-support@amazon\.com|/errors/validateCaptcha|opfcaptcha\.amazon\.com' "$body_f" 2>/dev/null; then
+            break
+        fi
+        [[ "$stack" == "6" && $rc -eq 6 ]] && break
+    done
+
+    local st="" reg="" out_mth="" det=""
+    if [[ ( -z "$code" || "$code" == "000" ) && "$stack" == "6" && $rc -eq 6 ]]; then
+        st="noipv6"; reg=""; out_mth=""; det="no_aaaa"
     else
-        write_media_res "$out" "no" "" ""
+        IFS='|' read -r st reg out_mth det <<<"$(classify_amazon_pv_response "$stack" "$mth" "$code" "$eff_url" "$hdr_f" "$body_f")"
     fi
+    rm -f "$hdr_f" "$body_f"
+    write_media_res "$out" "$st" "$reg" "$out_mth" "$det"
 }
 
 probe_media_spotify() {

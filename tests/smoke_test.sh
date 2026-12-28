@@ -556,6 +556,56 @@ _meta_gql_row='\''{"data":{"viewer":{"__typename":"LoggedOutViewerContext","id":
 [[ "$(classify_meta_ai_probe 4 native US 429 "" 200 "$_meta_rsc_ok")" == "limited|US||US" ]] || { echo "FAIL: Meta AI GraphQL 429 limited"; exit 1; }
 [[ "$(classify_meta_ai_probe 6 native "" 000 "" 000 "")" == "noipv6|||" ]] || { echo "FAIL: Meta AI IPv6 unreachable noipv6"; exit 1; }
 
+# 10. Verify Amazon Prime Video classifier (DVWebNode/Fogg ATVServiceRestricted, CloudFront 503, WAF/CAPTCHA, territories)
+TMP_PVH=$(mktemp)
+TMP_PVB=$(mktemp)
+printf "HTTP/2 200 \r\ncontent-type: text/html;charset=UTF-8\r\n\r\n" >"$TMP_PVH"
+printf "<script>DVWebNode.pageType=\x27ATVHome\x27;</script><script id=\"dv-web-global-store-data\" type=\"application/json\">{\"RequestContext\":{\"recordTerritory\":\"GB\",\"currentTerritory\":\"GB\"}}</script>" >"$TMP_PVB"
+[[ "$(classify_amazon_pv_response 4 native 200 "https://www.primevideo.com/" "$TMP_PVH" "$TMP_PVB")" == "yes|GB|native|http_200" ]] || { echo "FAIL: Amazon PV GB storefront 200"; exit 1; }
+[[ "$(classify_amazon_pv_response 4 dns 200 "https://www.primevideo.com/help?next=/servicerestricted" "$TMP_PVH" "$TMP_PVB")" == "yes|GB|dns|http_200" ]] || { echo "FAIL: Amazon PV query /servicerestricted false-positive guard"; exit 1; }
+[[ "$(classify_amazon_pv_response 4 native 200 "https://www.primevideo.com/region/eu/ServiceRestricted?ref=atv" "$TMP_PVH" "$TMP_PVB")" == "no|GB||service_restricted" ]] || { echo "FAIL: Amazon PV /ServiceRestricted route must block despite currentTerritory"; exit 1; }
+
+printf "<script>DVWebNode.pageType=\x27ATVServiceRestricted\x27;DVWebNode.subPageType=\x27ServiceRestricted\x27;</script><script type=\"application/json\">{\"route\":{\"name\":\"service-restricted-roadblock\"},\"RequestContext\":{\"path\":\"/hp/video/servicerestricted\",\"currentTerritory\":\"VN\"}}</script>" >"$TMP_PVB"
+[[ "$(classify_amazon_pv_response 4 native 200 "https://www.primevideo.com/" "$TMP_PVH" "$TMP_PVB")" == "no|VN||service_restricted" ]] || { echo "FAIL: Amazon PV inline ATVServiceRestricted VN"; exit 1; }
+
+printf "<script>DVWebNode.pageType=\x27ATVServiceRestricted\x27;</script><script type=\"application/json\">{\"RequestContext\":{\"currentTerritory\":\"CN\"}}</script>" >"$TMP_PVB"
+[[ "$(classify_amazon_pv_response 4 native 200 "https://www.primevideo.com/servicerestricted" "$TMP_PVH" "$TMP_PVB")" == "cn|CN||service_restricted" ]] || { echo "FAIL: Amazon PV ATVServiceRestricted CN"; exit 1; }
+
+printf "{\"isServiceRestricted\":true,\"currentTerritory\":\"RU\"}" >"$TMP_PVB"
+[[ "$(classify_amazon_pv_response 4 native 200 "https://www.primevideo.com/" "$TMP_PVH" "$TMP_PVB")" == "no|RU||service_restricted" ]] || { echo "FAIL: Amazon PV legacy isServiceRestricted:true"; exit 1; }
+
+printf "{\\\"isServiceRestricted\\\": false, \\\"currentTerritory\\\": \\\"uk\\\"}" >"$TMP_PVB"
+[[ "$(classify_amazon_pv_response 4 native 200 "https://www.primevideo.com/" "$TMP_PVH" "$TMP_PVB")" == "yes|GB|native|http_200" ]] || { echo "FAIL: Amazon PV escaped currentTerritory UK->GB"; exit 1; }
+
+printf "{\"RequestContext\":{\"currentTerritory\":\"RU\"}}" >"$TMP_PVB"
+[[ "$(classify_amazon_pv_response 4 native 200 "https://www.primevideo.com/" "$TMP_PVH" "$TMP_PVB")" == "no|RU||restricted_territory" ]] || { echo "FAIL: Amazon PV suspended territory RU guard"; exit 1; }
+
+printf "{\"RequestContext\":{\"currentTerritory\":\"CN\"}}" >"$TMP_PVB"
+[[ "$(classify_amazon_pv_response 4 native 200 "https://www.primevideo.com/" "$TMP_PVH" "$TMP_PVB")" == "cn|CN||restricted_territory" ]] || { echo "FAIL: Amazon PV restricted territory CN guard"; exit 1; }
+
+printf "HTTP/2 503 \r\nx-cache: Error from cloudfront\r\n\r\n" >"$TMP_PVH"
+printf "<html><head><title>Website Temporarily Unavailable</title></head><body></body></html>" >"$TMP_PVB"
+[[ "$(classify_amazon_pv_response 4 native 503 "https://www.primevideo.com/" "$TMP_PVH" "$TMP_PVB")" == "bad|||http_503" ]] || { echo "FAIL: Amazon PV CloudFront 503 must be bad, not no"; exit 1; }
+
+printf "HTTP/2 200 \r\n\r\n" >"$TMP_PVH"
+printf "<html><body>To discuss automated access to Amazon data please contact api-services-support@amazon.com</body></html>" >"$TMP_PVB"
+[[ "$(classify_amazon_pv_response 4 native 200 "https://www.primevideo.com/errors/validateCaptcha" "$TMP_PVH" "$TMP_PVB")" == "captcha|||amazon_waf" ]] || { echo "FAIL: Amazon PV bot validateCaptcha"; exit 1; }
+
+printf "HTTP/2 202 \r\nx-amzn-waf-action: challenge\r\n\r\n" >"$TMP_PVH"
+printf "<html><script>window.gokuProps={};</script></html>" >"$TMP_PVB"
+[[ "$(classify_amazon_pv_response 4 native 202 "https://www.primevideo.com/" "$TMP_PVH" "$TMP_PVB")" == "captcha|||amazon_waf" ]] || { echo "FAIL: Amazon PV AWS WAF 202 challenge"; exit 1; }
+
+printf "HTTP/2 403 \r\nx-amzn-waf-action: block\r\n\r\n" >"$TMP_PVH"
+printf "Request blocked" >"$TMP_PVB"
+[[ "$(classify_amazon_pv_response 4 native 403 "https://www.primevideo.com/" "$TMP_PVH" "$TMP_PVB")" == "no|||http_403" ]] || { echo "FAIL: Amazon PV AWS WAF 403 block"; exit 1; }
+
+printf "HTTP/1.1 200 OK\r\n\r\n" >"$TMP_PVH"
+printf "<html><body>Hotel Wi-Fi Login</body></html>" >"$TMP_PVB"
+[[ "$(classify_amazon_pv_response 4 native 200 "http://portal.hotel.local/login" "$TMP_PVH" "$TMP_PVB")" == "bad|||offsite_redirect" ]] || { echo "FAIL: Amazon PV captive portal offsite guard"; exit 1; }
+[[ "$(classify_amazon_pv_response 4 native 000 "" "$TMP_PVH" "$TMP_PVB")" == "bad|||http_000" ]] || { echo "FAIL: Amazon PV v4 000 network error"; exit 1; }
+[[ "$(classify_amazon_pv_response 6 native 000 "" "$TMP_PVH" "$TMP_PVB")" == "noipv6|||http_000" ]] || { echo "FAIL: Amazon PV v6 000 noipv6"; exit 1; }
+rm -f "$TMP_PVH" "$TMP_PVB"
+
 cleanup_all
 [[ ! -e "$WORK_ROOT" ]] || { echo "FAIL: cleanup_all left WORK_ROOT behind"; exit 1; }
 '

@@ -10,31 +10,52 @@ assemble_unified_markdown() {
     local cn=1
     [[ "$LANG_CODE" == "en" ]] && cn=0
 
-    # Horizontal tabs format (:::: tabs / ::: tab-item) with plain ![](https://...) images
-    local -a tab_items=()
-    if ((cn)); then
-        [[ -n "$HW_IMG_URL" ]]  && tab_items+=("硬件基准|$HW_IMG_URL")
-        [[ -n "$IP4_IMG_URL" ]] && tab_items+=("IPv4 质量|$IP4_IMG_URL")
-        [[ -n "$IP6_IMG_URL" ]] && tab_items+=("IPv6 质量|$IP6_IMG_URL")
-        [[ -n "$NET_IMG_URL" ]] && tab_items+=("网络测速|$NET_IMG_URL")
-    else
-        [[ -n "$HW_IMG_URL" ]]  && tab_items+=("Hardware|$HW_IMG_URL")
-        [[ -n "$IP4_IMG_URL" ]] && tab_items+=("IPv4|$IP4_IMG_URL")
-        [[ -n "$IP6_IMG_URL" ]] && tab_items+=("IPv6|$IP6_IMG_URL")
-        [[ -n "$NET_IMG_URL" ]] && tab_items+=("Network|$NET_IMG_URL")
-    fi
+    # Horizontal tabs format (:::: tabs / ::: tab-item) with plain ![](https://...) images.
+    # If at least one module image uploaded while another module's image upload timed out, preserve that module's
+    # structured Markdown fallback inside its tab rather than dropping the module from the report!
+    local any_img=0
+    [[ -n "$HW_IMG_URL" || -n "$IP4_IMG_URL" || -n "$IP6_IMG_URL" || -n "$NET_IMG_URL" ]] && any_img=1
 
-    if ((${#tab_items[@]} > 0)); then
+    if ((any_img)); then
+        local -a tab_titles=() tab_bodies=()
+        local lbl_hw="Hardware" lbl_v4="IPv4" lbl_v6="IPv6" lbl_net="Network"
+        if ((cn)); then
+            lbl_hw="硬件基准"; lbl_v4="IPv4 质量"; lbl_v6="IPv6 质量"; lbl_net="网络测速"
+        fi
+        if [[ -n "$HW_IMG_URL" ]]; then
+            tab_titles+=("$lbl_hw"); tab_bodies+=("![]($HW_IMG_URL)")
+        elif [[ -n "$HW_MD_SECTION" ]]; then
+            tab_titles+=("$lbl_hw"); tab_bodies+=("$HW_MD_SECTION")
+        fi
+
+        local ip_md_idx=0
+        if [[ -n "$IP4_IMG_URL" ]]; then
+            tab_titles+=("$lbl_v4"); tab_bodies+=("![]($IP4_IMG_URL)")
+            [[ $HAS_V4 -eq 1 && $CHECK_V4 -eq 1 ]] && ((ip_md_idx++))
+        elif [[ $RUN_MOD_IP -eq 1 && $HAS_V4 -eq 1 && $CHECK_V4 -eq 1 && -n "${IP_MD_SECTIONS[$ip_md_idx]:-}" ]]; then
+            tab_titles+=("$lbl_v4"); tab_bodies+=("${IP_MD_SECTIONS[$ip_md_idx]}")
+            ((ip_md_idx++))
+        fi
+
+        if [[ -n "$IP6_IMG_URL" ]]; then
+            tab_titles+=("$lbl_v6"); tab_bodies+=("![]($IP6_IMG_URL)")
+        elif [[ $RUN_MOD_IP -eq 1 && $HAS_V6 -eq 1 && $CHECK_V6 -eq 1 && -n "${IP_MD_SECTIONS[$ip_md_idx]:-}" ]]; then
+            tab_titles+=("$lbl_v6"); tab_bodies+=("${IP_MD_SECTIONS[$ip_md_idx]}")
+        fi
+
+        if [[ -n "$NET_IMG_URL" ]]; then
+            tab_titles+=("$lbl_net"); tab_bodies+=("![]($NET_IMG_URL)")
+        elif [[ -n "$NET_MD_SECTION" ]]; then
+            tab_titles+=("$lbl_net"); tab_bodies+=("$NET_MD_SECTION")
+        fi
+
         {
             printf ":::: tabs\n"
-            local idx=0 item t_lbl t_url
-            for item in "${tab_items[@]}"; do
-                ((++idx))
-                t_lbl="${item%%|*}"
-                t_url="${item#*|}"
-                ((idx > 1)) && printf "\n"
-                printf "::: tab-item %s\n" "$t_lbl"
-                printf "![](%s)\n" "$t_url"
+            local idx
+            for idx in "${!tab_titles[@]}"; do
+                ((idx > 0)) && printf "\n"
+                printf "::: tab-item %s\n" "${tab_titles[$idx]}"
+                printf "%s\n" "${tab_bodies[$idx]}"
                 printf ":::\n"
             done
             printf "::::\n"
@@ -42,7 +63,7 @@ assemble_unified_markdown() {
         return 0
     fi
 
-    # Fallback ONLY when -I (--no-img) disabled image generation
+    # Fallback when -I (--no-img) disabled image generation or all image hosts were unreachable
     {
         [[ -n "$HW_MD_SECTION" ]] && printf "%s\n" "$HW_MD_SECTION"
         if ((${#IP_MD_SECTIONS[@]} > 0)); then
@@ -169,6 +190,44 @@ print_share_summary_box() {
     fi
     print_sub_divider 0
 
+    _fit_share_path() {
+        local p="$1" max_w="$2"
+        if (($(display_width "$p") <= max_w)); then
+            printf '%s' "$p"
+            return
+        fi
+        local base="${p##*/}"
+        local sfx=".../${base}"
+        local sfx_w
+        sfx_w=$(display_width "$sfx")
+        if ((sfx_w <= max_w)); then
+            local rem=$((max_w - sfx_w))
+            local dir_p="${p%/*}"
+            local kept="" i ch cand
+            for ((i = 0; i < ${#dir_p}; i++)); do
+                ch="${dir_p:i:1}"
+                cand="${kept}${ch}"
+                if (($(display_width "$cand") > rem)); then
+                    break
+                fi
+                kept="$cand"
+            done
+            printf '%s%s' "$kept" "$sfx"
+        else
+            local rem=$((max_w - 3))
+            local tail_kept="" i ch cand
+            for ((i = ${#p} - 1; i >= 0; i--)); do
+                ch="${p:i:1}"
+                cand="${ch}${tail_kept}"
+                if (($(display_width "$cand") > rem)); then
+                    break
+                fi
+                tail_kept="$cand"
+            done
+            printf '...%s' "$tail_kept"
+        fi
+    }
+
     if ((cn)); then
         [[ -n "$HW_IMG_URL" ]]  && printf "${Font_Cyan}硬件基准图片：  ${Font_Green}%s${Font_Suffix}\n" "$HW_IMG_URL"
         [[ -n "$IP4_IMG_URL" ]] && printf "${Font_Cyan}IPv4质量图片：  ${Font_Green}%s${Font_Suffix}\n" "$IP4_IMG_URL"
@@ -181,10 +240,12 @@ print_share_summary_box() {
         [[ -n "$GIST_URL" ]] && printf "${Font_Cyan}GitHub Gist：   ${Font_Green}%s${Font_Suffix}\n" "$GIST_URL"
         printf "${Font_Cyan}测试耗时：      ${Font_Green}%s${Font_Suffix}\n" "$elapsed_str"
         if [[ -n "$APPENDED_LOG_PATH" ]]; then
-            printf "${Font_Cyan}本地测试记录：  ${Font_Green}%s${Font_Suffix}\n" "$APPENDED_LOG_PATH"
+            printf "${Font_Cyan}本地测试记录：  ${Font_Green}%s${Font_Suffix}\n" "$(_fit_share_path "$APPENDED_LOG_PATH" 56)"
         fi
         if [[ $MODE_OUTPUT -eq 1 ]]; then
-            printf "${Font_Cyan}本地输出文件：  ${Font_Green}%s${Font_Suffix}\n" "$OUTPUT_FILE"
+            local disp_out="$OUTPUT_FILE"
+            [[ "$OUTPUT_FILE" =~ \.[sS][vV][gG]$ ]] && disp_out="${OUTPUT_FILE%.[sS][vV][gG]}_*.svg"
+            printf "${Font_Cyan}本地输出文件：  ${Font_Green}%s${Font_Suffix}\n" "$(_fit_share_path "$disp_out" 56)"
         fi
     else
         [[ -n "$HW_IMG_URL" ]]  && printf "${Font_Cyan}Hardware Image:     ${Font_Green}%s${Font_Suffix}\n" "$HW_IMG_URL"
@@ -198,10 +259,12 @@ print_share_summary_box() {
         [[ -n "$GIST_URL" ]] && printf "${Font_Cyan}GitHub Gist:        ${Font_Green}%s${Font_Suffix}\n" "$GIST_URL"
         printf "${Font_Cyan}Elapsed Time:       ${Font_Green}%s${Font_Suffix}\n" "$elapsed_str"
         if [[ -n "$APPENDED_LOG_PATH" ]]; then
-            printf "${Font_Cyan}History File:       ${Font_Green}%s${Font_Suffix}\n" "$APPENDED_LOG_PATH"
+            printf "${Font_Cyan}History File:       ${Font_Green}%s${Font_Suffix}\n" "$(_fit_share_path "$APPENDED_LOG_PATH" 52)"
         fi
         if [[ $MODE_OUTPUT -eq 1 ]]; then
-            printf "${Font_Cyan}Output File:        ${Font_Green}%s${Font_Suffix}\n" "$OUTPUT_FILE"
+            local disp_out="$OUTPUT_FILE"
+            [[ "$OUTPUT_FILE" =~ \.[sS][vV][gG]$ ]] && disp_out="${OUTPUT_FILE%.[sS][vV][gG]}_*.svg"
+            printf "${Font_Cyan}Output File:        ${Font_Green}%s${Font_Suffix}\n" "$(_fit_share_path "$disp_out" 52)"
         fi
     fi
     printf '%72s\n' '' | tr ' ' '='
@@ -234,9 +297,19 @@ parse_module_selector() {
 }
 
 parse_args() {
-    local -a args=()
-    local arg
-    for arg in "$@"; do
+    local -a argv=("$@")
+    local idx=0 argc=${#argv[@]}
+    _require_opt_val() {
+        local val="${1:-}"
+        if [[ -z "$val" || "$val" == -* ]]; then
+            init_lang
+            echo -e "${Font_Red}${Font_B}${L[err_param]}${Font_Suffix}" >&2
+            exit 1
+        fi
+    }
+    while ((idx < argc)); do
+        local arg="${argv[$idx]}"
+        ((idx++))
         case "$arg" in
             --no-img|--no-image) UPLOAD_IMG=0 ;;
             --no-paste)          UPLOAD_PASTE=0 ;;
@@ -244,6 +317,7 @@ parse_args() {
             --keep-deps)         KEEP_INSTALLED_DEPS=1 ;;
             --gist)              UPLOAD_GIST=1 ;;
             --no-swap)           ENABLE_TEMP_SWAP=0 ;;
+            --skip-cpu|--no-cpu) SKIP_CPUBENCH=1 ;;
             --skip-gb|--no-gb)   SKIP_GB5=1 ;;
             --skip-fio|--no-fio) SKIP_FIO=1 ;;
             --skip-mem|--no-mem) SKIP_MEMBENCH=1 ;;
@@ -251,41 +325,62 @@ parse_args() {
             --skip-trace)        SKIP_TRACE=1 ;;
             --version)           show_versions ;;
             --help)              show_help ;;
-            *)                   args+=("$arg") ;;
-        esac
-    done
-    OPTIND=1
-    while getopts ":46fhi:jl:no:x:yEGIM:PR:SV" opt "${args[@]}"; do
-        case "$opt" in
-            4)
-                if [[ $CHECK_V4 -eq 0 ]]; then init_lang; echo -e "${Font_Red}${L[err_param]}${Font_Suffix}" >&2; exit 4; fi
-                CHECK_V6=0 ;;
-            6)
-                if [[ $CHECK_V6 -eq 0 ]]; then init_lang; echo -e "${Font_Red}${L[err_param]}${Font_Suffix}" >&2; exit 6; fi
-                CHECK_V4=0 ;;
-            f) FULL_IP=1 ;;
-            h) show_help ;;
-            i) USE_NIC="$OPTARG" ;;
-            j) MODE_JSON=1 ;;
-            l)
-                case "${OPTARG,,}" in
-                    cn|zh*) LANG_CODE="cn" ;;
-                    *)      LANG_CODE="en" ;;
-                esac ;;
-            n) MODE_NO_DEP=1 ;;
-            o)
-                MODE_OUTPUT=1
-                OUTPUT_FILE="$OPTARG" ;;
-            x) setup_proxy "$OPTARG" ;;
-            y) MODE_YES_DEP=1 ;;
-            E) LANG_CODE="en" ;;
-            G) SKIP_GB5=1 ;;
-            I) UPLOAD_IMG=0 ;;
-            M) parse_module_selector "$OPTARG" ;;
-            P) UPLOAD_PASTE=0 ;;
-            R) REGION_OPT="$OPTARG" ;;
-            S) SKIP_MAIL=1 ;;
-            V) show_versions ;;
+            --*|-|"")
+                init_lang
+                echo -e "${Font_Red}${Font_B}${L[err_param]}${Font_Suffix}" >&2
+                exit 1 ;;
+            -*)
+                local s="${arg#-}" pos=0 slen=${#arg}
+                ((slen--))
+                while ((pos < slen)); do
+                    local ch="${s:$pos:1}"
+                    ((pos++))
+                    case "$ch" in
+                        4)
+                            if [[ $CHECK_V4 -eq 0 ]]; then init_lang; echo -e "${Font_Red}${L[err_param]}${Font_Suffix}" >&2; exit 4; fi
+                            CHECK_V6=0 ;;
+                        6)
+                            if [[ $CHECK_V6 -eq 0 ]]; then init_lang; echo -e "${Font_Red}${L[err_param]}${Font_Suffix}" >&2; exit 6; fi
+                            CHECK_V4=0 ;;
+                        f) FULL_IP=1 ;;
+                        h) show_help ;;
+                        j) MODE_JSON=1 ;;
+                        n) MODE_NO_DEP=1 ;;
+                        y) MODE_YES_DEP=1 ;;
+                        E) LANG_CODE="en" ;;
+                        G) SKIP_GB5=1 ;;
+                        I) UPLOAD_IMG=0 ;;
+                        P) UPLOAD_PASTE=0 ;;
+                        S) SKIP_MAIL=1 ;;
+                        V) show_versions ;;
+                        i|l|o|x|M|R)
+                            local opt_val=""
+                            if ((pos < slen)); then
+                                opt_val="${s:$pos}"
+                                pos=$slen
+                            elif ((idx < argc)); then
+                                opt_val="${argv[$idx]}"
+                                ((idx++))
+                            fi
+                            _require_opt_val "$opt_val"
+                            case "$ch" in
+                                i) USE_NIC="$opt_val" ;;
+                                l)
+                                    case "${opt_val,,}" in
+                                        cn|zh*) LANG_CODE="cn" ;;
+                                        *)      LANG_CODE="en" ;;
+                                    esac ;;
+                                o) MODE_OUTPUT=1; OUTPUT_FILE="$opt_val" ;;
+                                x) setup_proxy "$opt_val" ;;
+                                M) parse_module_selector "$opt_val" ;;
+                                R) REGION_OPT="$opt_val" ;;
+                            esac ;;
+                        *)
+                            init_lang
+                            echo -e "${Font_Red}${Font_B}${L[err_param]}${Font_Suffix}" >&2
+                            exit 1 ;;
+                    esac
+                done ;;
             *)
                 init_lang
                 echo -e "${Font_Red}${Font_B}${L[err_param]}${Font_Suffix}" >&2
@@ -300,18 +395,32 @@ main() {
     init_lang
 
     if [[ $MODE_OUTPUT -eq 1 ]]; then
-        if [[ -e "$OUTPUT_FILE" ]]; then
-            echo -e "${Font_Red}${Font_B}${L[err_out_exists]}${Font_Suffix}" >&2
-            exit 10
-        fi
-        if ! touch "$OUTPUT_FILE" 2>/dev/null; then
-            echo -e "${Font_Red}${Font_B}${L[err_out_write]}${Font_Suffix}" >&2
-            exit 11
-        fi
-        # Remove empty placeholder if SVG mode splits into *_hw.svg / *_ip_v4.svg / *_net.svg
         if [[ "$OUTPUT_FILE" =~ \.[sS][vV][gG]$ ]]; then
+            local svg_cand
+            for svg_cand in "$OUTPUT_FILE" \
+                "$(svg_output_target_path hw)" \
+                "$(svg_output_target_path ip_v4)" \
+                "$(svg_output_target_path ip_v6)" \
+                "$(svg_output_target_path net)"; do
+                if [[ -e "$svg_cand" || -L "$svg_cand" ]]; then
+                    echo -e "${Font_Red}${Font_B}${L[err_out_exists]}${Font_Suffix}" >&2
+                    exit 10
+                fi
+            done
+            if ! ( set -o noclobber; : >"$OUTPUT_FILE" ) 2>/dev/null; then
+                echo -e "${Font_Red}${Font_B}${L[err_out_write]}${Font_Suffix}" >&2
+                exit 11
+            fi
             rm -f "$OUTPUT_FILE"
         else
+            if [[ -e "$OUTPUT_FILE" || -L "$OUTPUT_FILE" ]]; then
+                echo -e "${Font_Red}${Font_B}${L[err_out_exists]}${Font_Suffix}" >&2
+                exit 10
+            fi
+            if ! ( set -o noclobber; : >"$OUTPUT_FILE" ) 2>/dev/null; then
+                echo -e "${Font_Red}${Font_B}${L[err_out_write]}${Font_Suffix}" >&2
+                exit 11
+            fi
             _OUTPUT_CREATED=1
         fi
     fi
@@ -319,7 +428,9 @@ main() {
     init_ephemeral_workspace
     ensure_dependencies
 
-    detect_egress_ips
+    if [[ $RUN_MOD_IP -eq 1 || $RUN_MOD_NET -eq 1 || ( $RUN_MOD_HW -eq 1 && $SKIP_GB5 -eq 0 ) ]]; then
+        detect_egress_ips
+    fi
 
     if [[ $RUN_MOD_IP -eq 1 || $RUN_MOD_NET -eq 1 ]]; then
         if [[ -n "$USE_NIC" && $HAS_V4 -eq 0 && $HAS_V6 -eq 0 ]]; then

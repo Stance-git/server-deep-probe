@@ -14,7 +14,7 @@ type_badge() {
                 printf " ${Back_Green}${Font_White}${Font_B}  ISP   ${Font_Suffix} " ;;
             mobile|wireless|mob|cellular|mobile_carrier)
                 printf " ${Back_Green}${Font_White}${Font_B} Mobile ${Font_Suffix} " ;;
-            proxy|vpn*|tor*|residential_proxy|datacenter_proxy|public_proxy|web_proxy)
+            proxy*|*_proxy|vpn*|tor*)
                 printf " ${Back_Red}${Font_White}${Font_B} Proxy  ${Font_Suffix} " ;;
             hosting|dch|datacenter*|server|public_cloud|cloud)
                 printf " ${Back_Red}${Font_White}${Font_B}Hosting ${Font_Suffix} " ;;
@@ -45,7 +45,7 @@ type_badge() {
                 printf " ${Back_Green}${Font_White}${Font_B}  手机  ${Font_Suffix} " ;;
             residential_proxy)
                 printf " ${Back_Red}${Font_White}${Font_B}家宽代理${Font_Suffix} " ;;
-            proxy|vpn*|tor*|datacenter_proxy|public_proxy|web_proxy)
+            proxy*|*_proxy|vpn*|tor*)
                 printf " ${Back_Red}${Font_White}${Font_B}  代理  ${Font_Suffix} " ;;
             hosting|dch|datacenter*|server|public_cloud|cloud)
                 printf " ${Back_Red}${Font_White}${Font_B}  机房  ${Font_Suffix} " ;;
@@ -146,10 +146,15 @@ clean_ansi() {
     printf '%s' "$1" | sed -E $'s/\x1b\\[[0-9;]*[a-zA-Z]//g; s/\\\\033\\[[0-9;]*m//g; s/^[[:space:]]+//; s/[[:space:]]+$//'
 }
 
+# Expand ONLY literal \033[ ANSI CSI prefixes without decoding backslashes in untrusted text
+_expand_ansi_esc() {
+    printf '%s' "${1//\\033\[/$'\033['}"
+}
+
 # Terminal display width (ASCII/Latin=1, combining=0, CJK/Fullwidth=2)
 display_width() {
     local expanded
-    expanded=$(printf '%b' "$1")
+    expanded=$(_expand_ansi_esc "$1")
     LC_ALL=C awk '
     BEGIN {
         for (i = 1; i < 256; i++) ord[sprintf("%c", i)] = i
@@ -220,49 +225,56 @@ display_width() {
 
 # Pad or truncate UTF-8/ANSI text to exact display width (right-padded with spaces)
 pad_cols_right() {
-    local txt="$1" target_w="$2"
+    local txt
+    txt=$(_expand_ansi_esc "$1")
+    local target_w="$2"
     local cur_w
     cur_w=$(display_width "$txt")
     if ((cur_w < target_w)); then
-        printf "%b%*s" "$txt" "$((target_w - cur_w))" ""
+        printf "%s%*s" "$txt" "$((target_w - cur_w))" ""
     else
-        printf "%b" "$txt"
+        printf "%s" "$txt"
     fi
 }
 
 # Left-pad UTF-8/ANSI text to exact display width
 pad_cols_left() {
-    local txt="$1" target_w="$2"
+    local txt
+    txt=$(_expand_ansi_esc "$1")
+    local target_w="$2"
     local cur_w
     cur_w=$(display_width "$txt")
     if ((cur_w < target_w)); then
-        printf "%*s%b" "$((target_w - cur_w))" "" "$txt"
+        printf "%*s%s" "$((target_w - cur_w))" "" "$txt"
     else
-        printf "%b" "$txt"
+        printf "%s" "$txt"
     fi
 }
 
 # Center UTF-8/ANSI text inside exact display width
 center_cols() {
-    local txt="$1" target_w="$2"
+    local txt
+    txt=$(_expand_ansi_esc "$1")
+    local target_w="$2"
     local cur_w
     cur_w=$(display_width "$txt")
     if ((cur_w >= target_w)); then
-        printf "%b" "$txt"
+        printf "%s" "$txt"
         return
     fi
     local left=$(((target_w - cur_w) / 2))
     local right=$((target_w - cur_w - left))
-    printf "%*s%b%*s" "$left" "" "$txt" "$right" ""
+    printf "%*s%s%*s" "$left" "" "$txt" "$right" ""
 }
 
 center_line_72() {
-    local text="$1"
+    local text
+    text=$(_expand_ansi_esc "$1")
     local w
     w=$(display_width "$text")
     local pad=$(((72 - w) / 2))
     ((pad < 0)) && pad=0
-    printf "%*s%b\n" "$pad" "" "$text"
+    printf "%*s%s\n" "$pad" "" "$text"
 }
 
 wrap_text_cols() {
@@ -514,9 +526,49 @@ mask_fs_path() {
     printf '%s' "${out:-/}"
 }
 
+# Normalize numeric risk score in [0, 100] (strips octal-prone leading zeros; rejects <0, >100, non-numeric)
+norm_risk_score() {
+    local raw="${1:-}"
+    [[ "$raw" =~ ^[0-9]+(\.[0-9]+)?$ ]] || return 0
+    LC_ALL=C awk -v s="$raw" 'BEGIN {
+        v = s + 0
+        if (v < 0 || v > 100) exit
+        if (index(s, ".") > 0) {
+            out = sprintf("%.2f", v)
+            sub(/0+$/, "", out)
+            sub(/\.$/, "", out)
+            print out
+        } else {
+            printf "%d\n", int(v + 0.000001)
+        }
+    }'
+}
+
+invert_env_to_risk_score() {
+    local norm
+    norm=$(norm_risk_score "${1:-}")
+    [[ -n "$norm" ]] || return 0
+    LC_ALL=C awk -v s="$norm" 'BEGIN {
+        v = 100 - (s + 0)
+        if (v < 0) v = 0
+        if (v > 100) v = 100
+        if (index(s, ".") > 0) {
+            out = sprintf("%.2f", v)
+            sub(/0+$/, "", out)
+            sub(/\.$/, "", out)
+            print out
+        } else {
+            printf "%d\n", int(v + 0.5)
+        }
+    }'
+}
+
 # Risk score bar (Green -> Yellow -> Red; lower = better)
 render_score_bar() {
-    local label="$1" disp_txt="$2" val="$3" p3="$4" p4="$5" p5="$6" lbl_w="$7" risk_txt="$8"
+    local label="$1" disp_txt="$2" val_raw="$3" p3="$4" p4="$5" p5="$6" lbl_w="$7" risk_txt="$8"
+    local val_int="${val_raw%%.*}"
+    val_int=$((10#${val_int:-0}))
+    local val="$val_int"
     local lbl_pad=$((16 - lbl_w))
     ((lbl_pad < 1)) && lbl_pad=1
 
@@ -994,6 +1046,7 @@ iso2_to_display_name() {
 setup_proxy() {
     local p="$1"
     RAW_PROXY="$p"
+    unset NO_PROXY no_proxy
     if [[ "$p" =~ ^socks5h://(.*)$ ]]; then
         PROXY_IS_SOCKS=1
         PROXY_LOCAL="socks5://${BASH_REMATCH[1]}"
@@ -1007,6 +1060,17 @@ setup_proxy() {
         PROXY_LOCAL="$p"
         PROXY_REMOTE="$p"
     fi
+}
+
+resolve_a() {
+    local host="$1" ip=""
+    if command -v dig >/dev/null 2>&1; then
+        ip=$(dig +short +time=2 +tries=1 A "$host" 2>/dev/null | grep -E '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1)
+    fi
+    if [[ -z "$ip" ]] && command -v getent >/dev/null 2>&1; then
+        ip=$(getent ahostsv4 "$host" 2>/dev/null | awk 'NR==1 && $1 ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/ {print $1; exit}')
+    fi
+    printf '%s' "$ip"
 }
 
 resolve_aaaa() {
@@ -1025,22 +1089,34 @@ resolve_aaaa() {
 }
 
 curl_q() {
-    if [[ -n "$USE_NIC" && -z "$RAW_PROXY" ]]; then
-        curl -q -A "$UA_CHROME" --noproxy '*' "$@"
-    else
-        curl -q -A "$UA_CHROME" "$@"
+    local -a q_args=()
+    if [[ -n "$RAW_PROXY" ]]; then
+        q_args+=(--noproxy '')
+        [[ -n "$USE_NIC" ]] && q_args+=(--interface "$USE_NIC")
+        # Add -x only if caller did not already pass -x / --proxy explicitly
+        local has_px=0 a
+        for a in "$@"; do
+            if [[ "$a" == "-x" || "$a" == "--proxy" || "$a" == --proxy=* ]]; then
+                has_px=1; break
+            fi
+        done
+        ((has_px == 0)) && q_args+=(-x "$PROXY_REMOTE")
+    elif [[ -n "$USE_NIC" ]]; then
+        q_args+=(--noproxy '*')
     fi
+    curl -q -A "$UA_CHROME" "${q_args[@]}" "$@"
 }
 
 curl_aux() {
-    local out=""
-    if [[ -n "$USE_NIC" && -z "$RAW_PROXY" ]]; then
-        out=$(curl -q -A "$UA_CHROME" --noproxy '*' --interface "$USE_NIC" "$@" 2>/dev/null || true)
+    local -a aux_args=()
+    if [[ -n "$RAW_PROXY" ]]; then
+        aux_args+=(--noproxy '')
+        [[ -n "$USE_NIC" ]] && aux_args+=(--interface "$USE_NIC")
+        aux_args+=(-x "$PROXY_REMOTE")
+    elif [[ -n "$USE_NIC" ]]; then
+        aux_args+=(--noproxy '*' --interface "$USE_NIC")
     fi
-    if [[ -z "$out" ]]; then
-        out=$(curl -q -A "$UA_CHROME" "$@" 2>/dev/null || true)
-    fi
-    printf '%s' "$out"
+    curl -q -A "$UA_CHROME" "${aux_args[@]}" "$@" 2>/dev/null || true
 }
 
 curl_s() {
@@ -1052,33 +1128,55 @@ curl_s() {
     [[ -n "$USE_NIC" ]] && args+=(--interface "$USE_NIC")
 
     if [[ -z "$RAW_PROXY" ]]; then
+        if [[ -n "$USE_NIC" ]]; then
+            if [[ "$stack" == "4" ]] && is_valid_ipv6 "$USE_NIC"; then return 6; fi
+            if [[ "$stack" == "6" ]] && is_valid_ipv4 "$USE_NIC"; then return 6; fi
+        fi
         args+=("-$stack")
         curl_q "${args[@]}" "$@" "$url"
         return $?
     fi
 
     if [[ $PROXY_IS_SOCKS -eq 1 ]]; then
+        local proto_stripped="${url#*://}"
+        local hostport="${proto_stripped%%/*}"
+        hostport="${hostport%%\?*}"
+        local host="$hostport"
+        local port="443"
+        [[ "$url" == http://* ]] && port="80"
+        if [[ "$hostport" =~ ^\[([^\]]+)\]:([0-9]+)$ ]]; then
+            host="${BASH_REMATCH[1]}"
+            port="${BASH_REMATCH[2]}"
+        elif [[ "$hostport" =~ ^\[([^\]]+)\]$ ]]; then
+            host="${BASH_REMATCH[1]}"
+        elif [[ "$hostport" == *:* ]]; then
+            host="${hostport%%:*}"
+            port="${hostport##*:}"
+        fi
+
         if [[ "$stack" == "4" ]]; then
+            if is_valid_ipv4 "$host"; then
+                args+=(-4 -x "$PROXY_LOCAL")
+                curl_q "${args[@]}" "$@" "$url"
+                return $?
+            fi
+            if [[ "$RAW_PROXY" == socks5h://* ]]; then
+                # Pin IPv4 via single-shot local A lookup when local DNS works; fall back to remote
+                # SOCKS5h DNS only when local A resolution is unavailable (never running curl twice).
+                local a4
+                a4=$(resolve_a "$host")
+                if [[ -n "$a4" ]]; then
+                    args+=(-x "$PROXY_LOCAL" --resolve "${host}:${port}:${a4}")
+                else
+                    args+=(-x "$PROXY_REMOTE")
+                fi
+                curl_q "${args[@]}" "$@" "$url"
+                return $?
+            fi
             args+=(-4 -x "$PROXY_LOCAL")
             curl_q "${args[@]}" "$@" "$url"
             return $?
         else
-            local proto_stripped="${url#*://}"
-            local hostport="${proto_stripped%%/*}"
-            hostport="${hostport%%\?*}"
-            local host="$hostport"
-            local port="443"
-            [[ "$url" == http://* ]] && port="80"
-            if [[ "$hostport" =~ ^\[([^\]]+)\]:([0-9]+)$ ]]; then
-                host="${BASH_REMATCH[1]}"
-                port="${BASH_REMATCH[2]}"
-            elif [[ "$hostport" =~ ^\[([^\]]+)\]$ ]]; then
-                host="${BASH_REMATCH[1]}"
-            elif [[ "$hostport" == *:* ]]; then
-                host="${hostport%%:*}"
-                port="${hostport##*:}"
-            fi
-
             if [[ "$host" == *:* ]]; then
                 args+=(-x "$PROXY_REMOTE")
                 curl_q "${args[@]}" "$@" "$url"
@@ -1088,6 +1186,17 @@ curl_s() {
             local aaaa
             aaaa=$(resolve_aaaa "$host")
             if [[ -z "$aaaa" ]]; then
+                if [[ "$RAW_PROXY" == socks5h://* ]]; then
+                    # Only fall back to remote SOCKS5h DNS on stack=6 when local DNS itself is offline;
+                    # if local DNS resolves A for $host (or canary AAAA), $host has no AAAA (IPv4-only)
+                    # and must return 6 (noipv6) instead of leaking an IPv4 connection onto IPv6 results!
+                    if [[ -n "$(resolve_a "$host")" || -n "$(resolve_aaaa "cloudflare.com")" || -n "$(resolve_aaaa "www.google.com")" ]]; then
+                        return 6
+                    fi
+                    args+=(-x "$PROXY_REMOTE")
+                    curl_q "${args[@]}" "$@" "$url"
+                    return $?
+                fi
                 return 6
             fi
             args+=(-x "$PROXY_LOCAL" --resolve "${host}:${port}:[${aaaa}]")
@@ -1105,17 +1214,126 @@ is_valid_ipv4() {
     local ip="$1"
     [[ "$ip" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] || return 1
     local IFS='.'
+    local -a octets=()
     read -r -a octets <<<"$ip"
+    local o
     for o in "${octets[@]}"; do
-        ((o >= 0 && o <= 255)) || return 1
+        [[ "$o" =~ ^0[0-9]+$ ]] && return 1
+        ((10#$o >= 0 && 10#$o <= 255)) || return 1
     done
     return 0
 }
 
+# Canonicalize IPv4 ("v4:d.d.d.d") or RFC 4291 IPv6 ("v6:<32-hex>"); outputs empty string if invalid
+canon_ip() {
+    local raw="${1:-}"
+    [[ -n "$raw" ]] || return 0
+    LC_ALL=C awk -v S="$raw" '
+    BEGIN {
+        gsub(/^[ \t\r\n]+|[ \t\r\n]+$/, "", S)
+        sub(/%.*/, "", S)
+        if (S == "") exit
+        if (index(S, ":") == 0) {
+            n = split(S, a, ".")
+            if (n != 4) exit
+            for (i = 1; i <= 4; i++) {
+                if (a[i] !~ /^[0-9]+$/ || (length(a[i]) > 1 && substr(a[i], 1, 1) == "0")) exit
+                v = a[i] + 0
+                if (v < 0 || v > 255) exit
+                a[i] = v
+            }
+            printf "v4:%d.%d.%d.%d", a[1], a[2], a[3], a[4]
+            exit
+        }
+        if (S ~ /:::/ || S ~ /^:[^:]/ || S ~ /[^:]:$/ || S !~ /^[0-9a-fA-F:]+$/) exit
+        tmp = S
+        if (gsub(/::/, "::", tmp) > 1) exit
+        pos = index(S, "::")
+        idx = 0
+        if (pos > 0) {
+            ls = substr(S, 1, pos - 1)
+            rs = substr(S, pos + 2)
+            nl = (ls == "" ? 0 : split(ls, la, ":"))
+            nr = (rs == "" ? 0 : split(rs, ra, ":"))
+            for (i = 1; i <= nl; i++) if (la[i] == "") exit
+            for (i = 1; i <= nr; i++) if (ra[i] == "") exit
+            z = 8 - nl - nr
+            if (z < 1) exit
+            for (i = 1; i <= nl; i++) g[++idx] = la[i]
+            for (i = 1; i <= z; i++)  g[++idx] = "0"
+            for (i = 1; i <= nr; i++) g[++idx] = ra[i]
+        } else {
+            idx = split(S, g, ":")
+            if (idx != 8) exit
+        }
+        hex32 = ""
+        for (i = 1; i <= 8; i++) {
+            h = tolower(g[i])
+            if (h !~ /^[0-9a-f]+$/ || length(h) < 1 || length(h) > 4) exit
+            while (length(h) < 4) h = "0" h
+            hex32 = hex32 h
+        }
+        printf "v6:%s", hex32
+    }'
+}
+
+same_canonical_ip() {
+    local c1 c2
+    c1=$(canon_ip "${1:-}")
+    [[ -n "$c1" ]] || return 1
+    c2=$(canon_ip "${2:-}")
+    [[ -n "$c2" && "$c1" == "$c2" ]]
+}
+
 is_valid_ipv6() {
-    local ip="$1"
+    local ip="${1:-}"
     [[ "$ip" == *:* && "$ip" =~ ^[0-9a-fA-F:]+$ ]] || return 1
-    return 0
+    local c
+    c=$(canon_ip "$ip")
+    [[ "$c" == v6:* ]]
+}
+
+# Resolve -i <iface|ip> into family-consistent (status|dev|ip):
+#   status = "none" (USE_NIC unset), "ok" (matched interface/IP for fam), or "mismatch" (-i gave IP of other stack)
+resolve_outbound_binding() {
+    local fam="${1:-4}"
+    if [[ -z "$USE_NIC" ]]; then
+        printf 'none||\n'
+        return 0
+    fi
+    local b_dev="" b_ip=""
+    if is_valid_ipv4 "$USE_NIC"; then
+        if [[ "$fam" != "4" ]]; then
+            printf 'mismatch||\n'
+            return 0
+        fi
+        b_ip="$USE_NIC"
+        if command -v ip >/dev/null 2>&1; then
+            b_dev=$(ip -4 -o addr show 2>/dev/null | awk -v t="$USE_NIC" '{split($4,a,"/"); if (a[1]==t) {print $2; exit}}')
+        fi
+        printf 'ok|%s|%s\n' "$b_dev" "$b_ip"
+        return 0
+    fi
+    if is_valid_ipv6 "$USE_NIC"; then
+        if [[ "$fam" != "6" ]]; then
+            printf 'mismatch||\n'
+            return 0
+        fi
+        b_ip="$USE_NIC"
+        if command -v ip >/dev/null 2>&1; then
+            b_dev=$(ip -6 -o addr show 2>/dev/null | awk -v t="${USE_NIC,,}" '{split(tolower($4),a,"/"); if (a[1]==t) {print $2; exit}}')
+        fi
+        printf 'ok|%s|%s\n' "$b_dev" "$b_ip"
+        return 0
+    fi
+    b_dev="$USE_NIC"
+    if command -v ip >/dev/null 2>&1; then
+        b_ip=$(ip -"${fam}" -o addr show dev "$USE_NIC" scope global 2>/dev/null | awk 'NR==1 {split($4,a,"/"); print a[1]}')
+        if [[ -z "$b_ip" && "$fam" == "4" ]]; then
+            b_ip=$(ip -4 -o addr show dev "$USE_NIC" 2>/dev/null | awk 'NR==1 {split($4,a,"/"); print a[1]}')
+        fi
+    fi
+    printf 'ok|%s|%s\n' "$b_dev" "$b_ip"
 }
 
 detect_egress_ips() {
@@ -1124,7 +1342,13 @@ detect_egress_ips() {
     HAS_V4=0
     HAS_V6=0
 
-    if [[ $CHECK_V4 -eq 1 ]]; then
+    local nic_only_v6=0 nic_only_v4=0
+    if [[ -n "$USE_NIC" && -z "$RAW_PROXY" ]]; then
+        is_valid_ipv6 "$USE_NIC" && nic_only_v6=1
+        is_valid_ipv4 "$USE_NIC" && nic_only_v4=1
+    fi
+
+    if [[ $CHECK_V4 -eq 1 && $nic_only_v6 -eq 0 ]]; then
         local -a v4_apis=(
             "https://iplark.com/ipapi/public/ip"
             "https://v4-probe.ipforai.cc/api/ip-profile/echo"
@@ -1136,6 +1360,9 @@ detect_egress_ips() {
         for api in "${v4_apis[@]}"; do
             if [[ -n "$RAW_PROXY" && $PROXY_IS_SOCKS -eq 1 ]]; then
                 resp=$(curl_q ${USE_NIC:+--interface "$USE_NIC"} -4 -x "$PROXY_LOCAL" -fsS --max-time 4 "$api" 2>/dev/null || true)
+                if [[ -z "$resp" && "$RAW_PROXY" == socks5h://* ]]; then
+                    resp=$(curl_q ${USE_NIC:+--interface "$USE_NIC"} -x "$PROXY_REMOTE" -fsS --max-time 4 "$api" 2>/dev/null || true)
+                fi
             elif [[ -n "$RAW_PROXY" ]]; then
                 resp=$(curl_q ${USE_NIC:+--interface "$USE_NIC"} -x "$PROXY_REMOTE" -fsS --max-time 4 "$api" 2>/dev/null || true)
             else
@@ -1154,7 +1381,7 @@ detect_egress_ips() {
         done
     fi
 
-    if [[ $CHECK_V6 -eq 1 ]]; then
+    if [[ $CHECK_V6 -eq 1 && $nic_only_v4 -eq 0 ]]; then
         local -a v6_apis=(
             "https://6.iplark.com/ip"
             "https://ipv6.icanhazip.com"
@@ -1192,20 +1419,27 @@ mask_ip() {
     fi
 }
 
-mask_prefix() {
+_mask_single_prefix() {
     local pfx="$1"
-    if [[ -z "$pfx" || $FULL_IP -eq 1 ]]; then
-        printf '%s' "$pfx"
-        return
-    fi
-    local mask_part="" addr_part="$pfx"
+    pfx=$(printf '%s' "$pfx" | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//')
+    [[ -n "$pfx" ]] || return 0
+    local mask_part="" addr_part="$pfx" raw_plen=""
     if [[ "$pfx" == */* ]]; then
         addr_part="${pfx%%/*}"
-        mask_part="/${pfx#*/}"
+        raw_plen="${pfx#*/}"
     fi
     if [[ "$addr_part" == *:* ]]; then
-        local plen="${pfx#*/}"
-        if [[ "$pfx" == */* && "$plen" =~ ^[0-9]+$ ]] && ((plen <= 32)); then
+        if [[ "$addr_part" =~ ^([0-9A-Fa-f:]+)[[:space:]]*-[[:space:]]*([0-9A-Fa-f:]+)$ ]]; then
+            local v6_l="${BASH_REMATCH[1]}" v6_r="${BASH_REMATCH[2]}"
+            printf '%s - %s' "$(_mask_single_prefix "$v6_l")" "$(_mask_single_prefix "$v6_r")"
+            return
+        fi
+        local plen_num=-1
+        if [[ "$raw_plen" =~ ^0*([0-9]{1,3})$ ]]; then
+            plen_num=$((10#${BASH_REMATCH[1]}))
+            ((plen_num <= 128)) && mask_part="/${plen_num}"
+        fi
+        if [[ -n "$mask_part" ]] && ((plen_num >= 0 && plen_num <= 32)); then
             awk -F: -v m="$mask_part" '{
                 g1 = ($1 != "" ? $1 : "0")
                 g2 = ($2 != "" ? $2 : "0")
@@ -1221,22 +1455,295 @@ mask_prefix() {
     elif [[ "$addr_part" =~ ^([0-9]+)\.([0-9]+)\.[0-9]+\.[0-9]+[[:space:]]*-[[:space:]]*([0-9]+)\.([0-9]+)\.[0-9]+\.[0-9]+$ ]]; then
         printf "%s.%s.*.* - %s.%s.*.*" "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" "${BASH_REMATCH[3]}" "${BASH_REMATCH[4]}"
     elif [[ "$addr_part" =~ ^([0-9]+)\.([0-9]+)\. ]]; then
-        printf "%s.%s.*.*%s" "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" "$mask_part"
+        local o1="${BASH_REMATCH[1]}" o2="${BASH_REMATCH[2]}"
+        if [[ "$raw_plen" =~ ^0*([0-9]{1,3})$ ]]; then
+            local plen4=$((10#${BASH_REMATCH[1]}))
+            ((plen4 <= 32)) && mask_part="/${plen4}"
+        fi
+        printf "%s.%s.*.*%s" "$o1" "$o2" "$mask_part"
     else
-        printf '%s' "$pfx"
+        mask_inline_ips "$pfx"
     fi
+}
+
+mask_prefix() {
+    local pfx="$1"
+    if [[ -z "$pfx" || $FULL_IP -eq 1 ]]; then
+        printf '%s' "$pfx"
+        return
+    fi
+    if [[ "$pfx" == *,* || "$pfx" == *";"* ]]; then
+        local -a _mp_parts=() _mp_out=()
+        local seg mseg
+        IFS=',;' read -r -a _mp_parts <<<"$pfx"
+        for seg in "${_mp_parts[@]}"; do
+            mseg=$(_mask_single_prefix "$seg")
+            [[ -n "$mseg" ]] && _mp_out+=("$mseg")
+        done
+        local joined="" idx
+        for ((idx = 0; idx < ${#_mp_out[@]}; idx++)); do
+            ((idx > 0)) && joined+=", "
+            joined+="${_mp_out[idx]}"
+        done
+        printf '%s' "$joined"
+        return
+    fi
+    _mask_single_prefix "$pfx"
+}
+
+mask_inline_ips() {
+    local txt="${1:-}"
+    if [[ -z "$txt" || ${FULL_IP:-0} -eq 1 ]]; then
+        printf '%s' "$txt"
+        return
+    fi
+    LC_ALL=C awk '
+    function valid_v6_core(s,   tmp, pos, ls, rs, nl, nr, la, ra, i, z, idx, g, h) {
+        if (s ~ /:::/ || s ~ /^:[^:]/ || s ~ /[^:]:$/ || s !~ /^[0-9A-Fa-f:]+$/) return ""
+        tmp = s
+        if (gsub(/::/, "::", tmp) > 1) return ""
+        pos = index(s, "::")
+        idx = 0
+        if (pos > 0) {
+            ls = substr(s, 1, pos - 1)
+            rs = substr(s, pos + 2)
+            nl = (ls == "" ? 0 : split(ls, la, ":"))
+            nr = (rs == "" ? 0 : split(rs, ra, ":"))
+            for (i = 1; i <= nl; i++) if (la[i] == "") return ""
+            for (i = 1; i <= nr; i++) if (ra[i] == "") return ""
+            z = 8 - nl - nr
+            if (z < 1) return ""
+            for (i = 1; i <= nl; i++) g[++idx] = la[i]
+            for (i = 1; i <= z; i++)  g[++idx] = "0"
+            for (i = 1; i <= nr; i++) g[++idx] = ra[i]
+        } else {
+            idx = split(s, g, ":")
+            if (idx != 8) return ""
+        }
+        for (i = 1; i <= 8; i++) {
+            h = g[i]
+            if (h !~ /^[0-9A-Fa-f]+$/ || length(h) < 1 || length(h) > 4) return ""
+        }
+        return tolower(g[1]) ":" tolower(g[2]) ":*:*:*:*:*:*"
+    }
+    {
+        line = $0
+        out = ""
+        while (match(line, /[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}/)) {
+            pre = substr(line, 1, RSTART - 1)
+            tok = substr(line, RSTART, RLENGTH)
+            post = substr(line, RSTART + RLENGTH)
+            split(tok, o, ".")
+            if (o[1]+0 <= 255 && o[2]+0 <= 255 && o[3]+0 <= 255 && o[4]+0 <= 255) {
+                out = out pre o[1] "." o[2] ".*.*"
+            } else {
+                out = out pre tok
+            }
+            line = post
+        }
+        line = out line
+        out = ""
+        while (match(line, /[0-9A-Fa-f:]{2,}/)) {
+            pre = substr(line, 1, RSTART - 1)
+            tok = substr(line, RSTART, RLENGTH)
+            post = substr(line, RSTART + RLENGTH)
+            pch = (length(pre) > 0 ? substr(pre, length(pre), 1) : "")
+            if (tok ~ /^:[^:]/) {
+                pre = pre ":"
+                tok = substr(tok, 2)
+                pch = ":"
+            } else if (pch ~ /[G-Zg-z_]/ && index(tok, ":") > 1 && substr(tok, index(tok, ":"), 2) != "::") {
+                k = index(tok, ":")
+                pre = pre substr(tok, 1, k)
+                tok = substr(tok, k + 1)
+                pch = ":"
+            }
+            nch = (length(post) > 0 ? substr(post, 1, 1) : "")
+            if (tok ~ /[^:]:$/) {
+                post = ":" post
+                tok = substr(tok, 1, length(tok) - 1)
+                nch = ":"
+            } else if (nch ~ /[G-Zg-z_]/ && match(tok, /[^:]:[0-9A-Fa-f]+$/)) {
+                k = RSTART + 1
+                post = substr(tok, k) post
+                tok = substr(tok, 1, RSTART)
+                nch = ":"
+            }
+            masked = ""
+            if (index(tok, ":") > 0 && pch !~ /[A-Za-z0-9_]/ && nch !~ /[A-Za-z0-9_]/) {
+                masked = valid_v6_core(tok)
+            }
+            out = out pre (masked != "" ? masked : tok)
+            line = post
+        }
+        printf "%s%s", (NR > 1 ? "\n" : ""), out line
+    }' <<<"$txt"
 }
 
 # ----------------------------- Dependencies -----------------------------------
 _pkg_is_installed() {
     local mgr="$1" pkg="$2"
     case "$mgr" in
-        apt)    dpkg -s "$pkg" >/dev/null 2>&1 ;;
+        apt)            dpkg-query -W -f='${db:Status-Abbrev}\n' "$pkg" 2>/dev/null | grep -q '^ii' ;;
         dnf|yum|zypper) rpm -q "$pkg" >/dev/null 2>&1 ;;
-        apk)    apk info -e "$pkg" >/dev/null 2>&1 ;;
-        pacman) pacman -Qi "$pkg" >/dev/null 2>&1 ;;
-        *)      return 1 ;;
+        apk)            apk info -e "$pkg" >/dev/null 2>&1 ;;
+        pacman)         pacman -Qi "$pkg" >/dev/null 2>&1 ;;
+        *)              return 1 ;;
     esac
+}
+
+_snapshot_installed_pkgs() {
+    local mgr="$1"
+    case "$mgr" in
+        apt)            dpkg-query -W -f='${db:Status-Abbrev} ${Package}\n' 2>/dev/null | awk '$1 ~ /^ii/ {print $2}' | LC_ALL=C sort -u ;;
+        dnf|yum|zypper) rpm -qa --qf '%{NAME}\n' 2>/dev/null | LC_ALL=C sort -u ;;
+        apk)            apk info 2>/dev/null | LC_ALL=C sort -u ;;
+        pacman)         pacman -Qq 2>/dev/null | LC_ALL=C sort -u ;;
+    esac
+}
+
+# Resolve exact packages owned by a single install transaction: root package + transitive deps inside step_delta
+# Excludes any unrelated package installed concurrently by another task during the same window.
+_resolve_tx_owned_pkgs() {
+    local mgr="$1" root_pkg="$2"; shift 2
+    local -a delta=("$@")
+    if ((${#delta[@]} == 0)); then
+        _pkg_is_installed "$mgr" "$root_pkg" && printf '%s\n' "$root_pkg"
+        return 0
+    fi
+    if ((${#delta[@]} == 1)) && [[ "${delta[0]}" == "$root_pkg" ]]; then
+        printf '%s\n' "$root_pkg"
+        return 0
+    fi
+
+    case "$mgr" in
+        apt)
+            local meta=""
+            meta=$(dpkg-query -W -f='${Package}|${Depends},${Pre-Depends}|${Provides}\n' "$root_pkg" "${delta[@]}" 2>/dev/null || true)
+            LC_ALL=C awk -F'|' -v root="$root_pkg" -v dlist="${delta[*]}" '
+            BEGIN {
+                nd = split(dlist, da, " ")
+                for (i = 1; i <= nd; i++) if (da[i] != "") in_delta[da[i]] = 1
+                in_delta[root] = 1
+            }
+            NF >= 2 && $1 != "" {
+                pkg = $1
+                sub(/:.*/, "", pkg)
+                deps_raw[pkg] = $2
+                np = split($3, pa, ",")
+                for (i = 1; i <= np; i++) {
+                    t = pa[i]
+                    gsub(/^[ \t]+|[ \t]+$/, "", t)
+                    sub(/[ \t(].*$/, "", t)
+                    sub(/:.*/, "", t)
+                    if (t != "" && in_delta[pkg]) prov[t] = prov[t] " " pkg
+                }
+            }
+            END {
+                qh = 1; qt = 1; q[1] = root; vis[root] = 1
+                while (qh <= qt) {
+                    cur = q[qh++]
+                    raw = deps_raw[cur]
+                    gsub(/\|/, ",", raw)
+                    m = split(raw, arr, ",")
+                    for (i = 1; i <= m; i++) {
+                        t = arr[i]
+                        gsub(/^[ \t]+|[ \t]+$/, "", t)
+                        sub(/[ \t(].*$/, "", t)
+                        sub(/:.*/, "", t)
+                        if (t == "") continue
+                        if (in_delta[t] && !vis[t]) { vis[t] = 1; q[++qt] = t }
+                        if (t in prov) {
+                            k = split(prov[t], pv, " ")
+                            for (j = 1; j <= k; j++) {
+                                p2 = pv[j]
+                                if (p2 != "" && in_delta[p2] && !vis[p2]) { vis[p2] = 1; q[++qt] = p2 }
+                            }
+                        }
+                    }
+                }
+                for (i = 1; i <= qt; i++) print q[i]
+            }' <<<"$meta"
+            ;;
+        apk)
+            local -A in_d=() vis=()
+            local p dep
+            for p in "$root_pkg" "${delta[@]}"; do [[ -n "$p" ]] && in_d["$p"]=1; done
+            local -a queue=("$root_pkg")
+            vis["$root_pkg"]=1
+            local idx=0
+            while ((idx < ${#queue[@]})); do
+                p="${queue[$idx]}"; idx=$((idx + 1))
+                while IFS= read -r dep; do
+                    dep="${dep%%[<>=~]*}"
+                    dep="${dep#so:}"; dep="${dep%% *}"
+                    if [[ -n "$dep" && -n "${in_d[$dep]:-}" && -z "${vis[$dep]:-}" ]]; then
+                        vis["$dep"]=1
+                        queue+=("$dep")
+                    fi
+                done < <(apk info -R "$p" 2>/dev/null | awk 'NR>1 && NF>0 {print $1}')
+            done
+            printf '%s\n' "${queue[@]}"
+            ;;
+        dnf|yum|zypper)
+            local -A in_d=() vis=()
+            local p req prov_p
+            for p in "$root_pkg" "${delta[@]}"; do [[ -n "$p" ]] && in_d["$p"]=1; done
+            local -a queue=("$root_pkg")
+            vis["$root_pkg"]=1
+            local idx=0
+            while ((idx < ${#queue[@]})); do
+                p="${queue[$idx]}"; idx=$((idx + 1))
+                while IFS= read -r req; do
+                    req="${req%% *}"
+                    [[ -z "$req" || "$req" == rpmlib* ]] && continue
+                    if [[ -n "${in_d[$req]:-}" && -z "${vis[$req]:-}" ]]; then
+                        vis["$req"]=1
+                        queue+=("$req")
+                    else
+                        while IFS= read -r prov_p; do
+                            if [[ -n "$prov_p" && -n "${in_d[$prov_p]:-}" && -z "${vis[$prov_p]:-}" ]]; then
+                                vis["$prov_p"]=1
+                                queue+=("$prov_p")
+                            fi
+                        done < <(rpm -q --whatprovides "$req" --qf '%{NAME}\n' 2>/dev/null || true)
+                    fi
+                done < <(rpm -q --requires "$p" 2>/dev/null || true)
+            done
+            printf '%s\n' "${queue[@]}"
+            ;;
+        pacman)
+            local -A in_d=() vis=()
+            local p dep
+            for p in "$root_pkg" "${delta[@]}"; do [[ -n "$p" ]] && in_d["$p"]=1; done
+            local -a queue=("$root_pkg")
+            vis["$root_pkg"]=1
+            local idx=0
+            while ((idx < ${#queue[@]})); do
+                p="${queue[$idx]}"; idx=$((idx + 1))
+                while IFS= read -r dep; do
+                    dep="${dep%%[<>=:]*}"
+                    if [[ -n "$dep" && -n "${in_d[$dep]:-}" && -z "${vis[$dep]:-}" ]]; then
+                        vis["$dep"]=1
+                        queue+=("$dep")
+                    fi
+                done < <(LC_ALL=C pacman -Qi "$p" 2>/dev/null | awk -F: '/^Depends On/ {gsub(/[ \t]+/, "\n", $2); print $2}')
+            done
+            printf '%s\n' "${queue[@]}"
+            ;;
+        *)
+            printf '%s\n' "$root_pkg"
+            ;;
+    esac
+}
+
+_append_unique_temp_pkg() {
+    local pkg="$1" existing
+    [[ -z "$pkg" ]] && return 0
+    for existing in "${SDP_TEMP_PKGS[@]}"; do
+        [[ "$existing" == "$pkg" ]] && return 0
+    done
+    SDP_TEMP_PKGS+=("$pkg")
 }
 
 _install_tracked_pkg_any() {
@@ -1247,7 +1754,8 @@ _install_tracked_pkg_any() {
         if _pkg_is_installed "$mgr" "$cand"; then
             return 0
         fi
-        local ok=0
+        local pre_snap="" post_snap="" ok=0
+        pre_snap=$(_snapshot_installed_pkgs "$mgr")
         case "$mgr" in
             apt)
                 DEBIAN_FRONTEND=noninteractive $sudo_cmd apt-get install -y -qq --no-install-recommends "$cand" >/dev/null 2>&1 && ok=1 ;;
@@ -1263,7 +1771,20 @@ _install_tracked_pkg_any() {
                 $sudo_cmd zypper --non-interactive install --no-recommends "$cand" >/dev/null 2>&1 && ok=1 ;;
         esac
         if ((ok == 1)); then
-            SDP_TEMP_PKGS+=("$cand")
+            post_snap=$(_snapshot_installed_pkgs "$mgr")
+            local -a step_delta=() owned_pkgs=()
+            if [[ -n "$pre_snap" && -n "$post_snap" ]]; then
+                mapfile -t step_delta < <(LC_ALL=C comm -13 <(printf '%s\n' "$pre_snap") <(printf '%s\n' "$post_snap") 2>/dev/null || true)
+            fi
+            mapfile -t owned_pkgs < <(_resolve_tx_owned_pkgs "$mgr" "$cand" "${step_delta[@]}")
+            if ((${#owned_pkgs[@]} > 0)); then
+                local op
+                for op in "${owned_pkgs[@]}"; do
+                    _append_unique_temp_pkg "$op"
+                done
+            else
+                _append_unique_temp_pkg "$cand"
+            fi
             hash -r 2>/dev/null || true
             return 0
         fi
@@ -1271,14 +1792,30 @@ _install_tracked_pkg_any() {
     return 1
 }
 
-_snapshot_installed_pkgs() {
-    local mgr="$1"
-    case "$mgr" in
-        apt)            dpkg-query -W -f='${Package}\n' 2>/dev/null | LC_ALL=C sort -u ;;
-        dnf|yum|zypper) rpm -qa --qf '%{NAME}\n' 2>/dev/null | LC_ALL=C sort -u ;;
-        apk)            apk info 2>/dev/null | LC_ALL=C sort -u ;;
-        pacman)         pacman -Qq 2>/dev/null | LC_ALL=C sort -u ;;
-    esac
+_apt_sim_planned_removals() {
+    local sudo_c="$1"; shift
+    local sim_out="" sim_rc=0
+    sim_out=$(LC_ALL=C DEBIAN_FRONTEND=noninteractive $sudo_c apt-get -s remove "$@" 2>/dev/null) || sim_rc=$?
+    ((sim_rc != 0)) && return 1
+    awk '$1 == "Remv" && NF >= 2 { p = $2; sub(/:.*/, "", p); if (p != "") print p }' <<<"$sim_out" | LC_ALL=C sort -u
+}
+
+_notify_retained_rollback_pkgs() {
+    local kept_str="$1" ext_str="$2"
+    [[ -z "$kept_str" ]] && return 0
+    if [[ "${LANG_CODE:-cn}" == "en" ]]; then
+        if [[ -n "$ext_str" ]]; then
+            printf "${Font_Yellow}[Rollback] Retained packages required by other software: %s (required by: %s)${Font_Suffix}\n" "$kept_str" "$ext_str" >&2
+        else
+            printf "${Font_Yellow}[Rollback] Skipped unsafe package removal to protect reverse dependencies: %s${Font_Suffix}\n" "$kept_str" >&2
+        fi
+    else
+        if [[ -n "$ext_str" ]]; then
+            printf "${Font_Yellow}[依赖回滚] 保留被其他软件依赖的包: %s (外部依赖方: %s)${Font_Suffix}\n" "$kept_str" "$ext_str" >&2
+        else
+            printf "${Font_Yellow}[依赖回滚] 模拟校验未通过，跳过卸载以保护外部依赖: %s${Font_Suffix}\n" "$kept_str" >&2
+        fi
+    fi
 }
 
 rollback_ephemeral_packages() {
@@ -1289,45 +1826,146 @@ rollback_ephemeral_packages() {
         sudo -n true 2>/dev/null || return 0
         sudo_cmd="sudo"
     fi
-    local -a rm_pkgs=()
-    if [[ -n "$SDP_PRE_PKGS" ]]; then
-        local cur_pkgs
-        cur_pkgs=$(_snapshot_installed_pkgs "$SDP_PKG_MGR")
-        if [[ -n "$cur_pkgs" ]]; then
-            mapfile -t rm_pkgs < <(LC_ALL=C comm -13 <(printf '%s\n' "$SDP_PRE_PKGS") <(printf '%s\n' "$cur_pkgs") 2>/dev/null || true)
-        fi
-    fi
-    ((${#rm_pkgs[@]} == 0)) && rm_pkgs=("${SDP_TEMP_PKGS[@]}")
+
+    local -a rm_pkgs=("${SDP_TEMP_PKGS[@]}")
+    local -A owned_set=()
+    local p
+    for p in "${rm_pkgs[@]}"; do
+        [[ -n "$p" ]] && owned_set["$p"]=1
+    done
 
     case "$SDP_PKG_MGR" in
         apt)
-            DEBIAN_FRONTEND=noninteractive $sudo_cmd apt-get purge -y -qq --auto-remove \
-                -o APT::AutoRemove::SuggestsImportant=false \
-                -o APT::AutoRemove::RecommendsImportant=false \
-                "${rm_pkgs[@]}" >/dev/null 2>&1 || true
-            $sudo_cmd apt-get clean >/dev/null 2>&1 || true
-            if [[ $APT_LISTS_WAS_EMPTY -eq 1 && -d /var/lib/apt/lists ]]; then
-                find /var/lib/apt/lists -maxdepth 1 -type f -delete >/dev/null 2>&1 || true
-            fi ;;
-        dnf)
-            $sudo_cmd dnf remove -y -q "${rm_pkgs[@]}" >/dev/null 2>&1 || true ;;
-        yum)
-            $sudo_cmd yum remove -y -q "${rm_pkgs[@]}" >/dev/null 2>&1 || true ;;
+            local -a batch_rems=() safe_pkgs=() kept_pkgs=() ext_deps=()
+            local -A ext_seen=()
+            local r has_ext=0
+            if ! mapfile -t batch_rems < <(_apt_sim_planned_removals "$sudo_cmd" "${rm_pkgs[@]}"); then
+                _notify_retained_rollback_pkgs "${rm_pkgs[*]}" ""
+                SDP_TEMP_PKGS=()
+                return 0
+            fi
+            for r in "${batch_rems[@]}"; do
+                [[ -z "$r" ]] && continue
+                if [[ -z "${owned_set[$r]:-}" ]]; then
+                    has_ext=1
+                    break
+                fi
+            done
+            if ((has_ext == 0)); then
+                DEBIAN_FRONTEND=noninteractive $sudo_cmd apt-get remove -y -qq "${rm_pkgs[@]}" >/dev/null 2>&1 || true
+            else
+                for p in "${rm_pkgs[@]}"; do
+                    local -a single_rems=()
+                    local p_unsafe=0
+                    if ! mapfile -t single_rems < <(_apt_sim_planned_removals "$sudo_cmd" "$p"); then
+                        p_unsafe=1
+                    else
+                        for r in "${single_rems[@]}"; do
+                            [[ -z "$r" ]] && continue
+                            if [[ -z "${owned_set[$r]:-}" ]]; then
+                                p_unsafe=1
+                                if [[ -z "${ext_seen[$r]:-}" ]]; then
+                                    ext_seen["$r"]=1
+                                    ext_deps+=("$r")
+                                fi
+                            fi
+                        done
+                    fi
+                    if ((p_unsafe == 1)); then
+                        kept_pkgs+=("$p")
+                    else
+                        safe_pkgs+=("$p")
+                    fi
+                done
+                if ((${#safe_pkgs[@]} > 0)); then
+                    local -a verify_rems=()
+                    local verify_bad=0
+                    if ! mapfile -t verify_rems < <(_apt_sim_planned_removals "$sudo_cmd" "${safe_pkgs[@]}"); then
+                        verify_bad=1
+                    else
+                        for r in "${verify_rems[@]}"; do
+                            [[ -n "$r" && -z "${owned_set[$r]:-}" ]] && { verify_bad=1; break; }
+                        done
+                    fi
+                    if ((verify_bad == 0)); then
+                        DEBIAN_FRONTEND=noninteractive $sudo_cmd apt-get remove -y -qq "${safe_pkgs[@]}" >/dev/null 2>&1 || true
+                    else
+                        kept_pkgs+=("${safe_pkgs[@]}")
+                    fi
+                fi
+                _notify_retained_rollback_pkgs "${kept_pkgs[*]}" "${ext_deps[*]}"
+            fi
+            ;;
+        dnf|yum|zypper)
+            local -a safe_rpm=() kept_rpm=() ext_rpm=()
+            local -A ext_r_seen=()
+            for p in "${rm_pkgs[@]}"; do
+                local req_by="" r_unsafe=0
+                while IFS= read -r req_by; do
+                    [[ -z "$req_by" || "$req_by" == *"no package requires"* ]] && continue
+                    if [[ -z "${owned_set[$req_by]:-}" ]]; then
+                        r_unsafe=1
+                        [[ -z "${ext_r_seen[$req_by]:-}" ]] && { ext_r_seen["$req_by"]=1; ext_rpm+=("$req_by"); }
+                    fi
+                done < <(LC_ALL=C rpm -q --whatrequires "$p" --qf '%{NAME}\n' 2>/dev/null || true)
+                ((r_unsafe == 1)) && kept_rpm+=("$p") || safe_rpm+=("$p")
+            done
+            if ((${#safe_rpm[@]} > 0)) && LC_ALL=C $sudo_cmd rpm -e --test "${safe_rpm[@]}" >/dev/null 2>&1; then
+                case "$SDP_PKG_MGR" in
+                    dnf)    $sudo_cmd dnf remove -y -q --setopt=clean_requirements_on_remove=False "${safe_rpm[@]}" >/dev/null 2>&1 || true ;;
+                    yum)    $sudo_cmd yum remove -y -q "${safe_rpm[@]}" >/dev/null 2>&1 || true ;;
+                    zypper) $sudo_cmd zypper --non-interactive rm "${safe_rpm[@]}" >/dev/null 2>&1 || true ;;
+                esac
+            elif ((${#safe_rpm[@]} > 0)); then
+                kept_rpm+=("${safe_rpm[@]}")
+            fi
+            _notify_retained_rollback_pkgs "${kept_rpm[*]}" "${ext_rpm[*]}"
+            ;;
         apk)
-            $sudo_cmd apk del -q "${rm_pkgs[@]}" >/dev/null 2>&1 || true ;;
+            local -a sim_apk=() safe_apk=() kept_apk=() ext_apk=()
+            local -A ext_a_seen=()
+            local a_out="" a_bad=0 r
+            a_out=$(LC_ALL=C $sudo_cmd apk del --simulate "${rm_pkgs[@]}" 2>/dev/null || true)
+            mapfile -t sim_apk < <(awk '/Deleting / {for(i=1;i<=NF;i++) if($i=="Deleting" && i<NF){print $(i+1); break}}' <<<"$a_out")
+            for r in "${sim_apk[@]}"; do
+                if [[ -n "$r" && -z "${owned_set[$r]:-}" ]]; then
+                    a_bad=1
+                    [[ -z "${ext_a_seen[$r]:-}" ]] && { ext_a_seen["$r"]=1; ext_apk+=("$r"); }
+                fi
+            done
+            if ((a_bad == 0)); then
+                $sudo_cmd apk del -q "${rm_pkgs[@]}" >/dev/null 2>&1 || true
+            else
+                for p in "${rm_pkgs[@]}"; do
+                    local p_out="" p_bad=0
+                    p_out=$(LC_ALL=C $sudo_cmd apk del --simulate "$p" 2>/dev/null || true)
+                    while IFS= read -r r; do
+                        [[ -n "$r" && -z "${owned_set[$r]:-}" ]] && { p_bad=1; break; }
+                    done < <(awk '/Deleting / {for(i=1;i<=NF;i++) if($i=="Deleting" && i<NF){print $(i+1); break}}' <<<"$p_out")
+                    ((p_bad == 1)) && kept_apk+=("$p") || safe_apk+=("$p")
+                done
+                ((${#safe_apk[@]} > 0)) && { $sudo_cmd apk del -q "${safe_apk[@]}" >/dev/null 2>&1 || true; }
+                _notify_retained_rollback_pkgs "${kept_apk[*]}" "${ext_apk[*]}"
+            fi
+            ;;
         pacman)
-            $sudo_cmd pacman -Rns --noconfirm "${rm_pkgs[@]}" >/dev/null 2>&1 || true ;;
-        zypper)
-            $sudo_cmd zypper --non-interactive rm -u "${rm_pkgs[@]}" >/dev/null 2>&1 || true ;;
+            $sudo_cmd pacman -Rs --noconfirm "${rm_pkgs[@]}" >/dev/null 2>&1 || \
+                _notify_retained_rollback_pkgs "${rm_pkgs[*]}" "" ;;
     esac
     SDP_TEMP_PKGS=()
-    SDP_PRE_PKGS=""
 }
 
 ensure_dependencies() {
     # Step 1: Zero-host-pollution ephemeral runtime bootstrap into $BIN_ROOT
-    bootstrap_ephemeral_ca_bundle || true
-    command -v curl >/dev/null 2>&1 || resolve_ephemeral_curl_bin || true
+    local need_net_ops=1
+    if [[ $RUN_MOD_IP -eq 0 && $RUN_MOD_NET -eq 0 && $SKIP_GB5 -eq 1 && $UPLOAD_IMG -eq 0 && $UPLOAD_PASTE -eq 0 && $UPLOAD_GIST -eq 0 ]] && \
+       { [[ $SKIP_FIO -eq 1 ]] || command -v fio >/dev/null 2>&1; }; then
+        need_net_ops=0
+    fi
+    if ((need_net_ops == 1)); then
+        bootstrap_ephemeral_ca_bundle || true
+        command -v curl >/dev/null 2>&1 || resolve_ephemeral_curl_bin || true
+    fi
     command -v jq >/dev/null 2>&1   || resolve_ephemeral_jq_bin || true
     if [[ $RUN_MOD_IP -eq 1 ]]; then
         command -v dig >/dev/null 2>&1 || install_ephemeral_dig_shim || true
@@ -1344,8 +1982,13 @@ ensure_dependencies() {
     if [[ $RUN_MOD_IP -eq 1 ]] && ! command -v dig >/dev/null 2>&1; then
         need_dig=1
     fi
-    if [[ $RUN_MOD_NET -eq 1 ]] && ! command -v ping >/dev/null 2>&1; then
-        need_ping=1
+    if [[ $RUN_MOD_NET -eq 1 ]]; then
+        if ! command -v ping >/dev/null 2>&1; then
+            need_ping=1
+        elif [[ -L "$(command -v ping)" && "$(readlink "$(command -v ping)" 2>/dev/null)" == *busybox* ]]; then
+            # Alpine BusyBox ping lacks -M do (PMTU DF) and fractional -i
+            need_ping=1
+        fi
     fi
 
     if ((need_curl + need_jq + need_tar + need_gzip + need_ca + need_dig + need_ping == 0)); then
@@ -1386,13 +2029,7 @@ ensure_dependencies() {
 
     if [[ -n "$mgr" ]]; then
         SDP_PKG_MGR="$mgr"
-        SDP_PRE_PKGS=$(_snapshot_installed_pkgs "$mgr")
         if [[ "$mgr" == "apt" ]]; then
-            local existing_lists=0
-            if [[ -d /var/lib/apt/lists ]]; then
-                existing_lists=$(find /var/lib/apt/lists -maxdepth 1 -type f 2>/dev/null | wc -l | tr -d ' ')
-            fi
-            ((existing_lists == 0)) && APT_LISTS_WAS_EMPTY=1
             DEBIAN_FRONTEND=noninteractive $sudo_cmd apt-get update -qq >/dev/null 2>&1 || true
         elif [[ "$mgr" == "pacman" ]]; then
             $sudo_cmd pacman -Sy --noconfirm >/dev/null 2>&1 || true
@@ -1438,8 +2075,22 @@ ensure_dependencies() {
 # ==============================================================================
 # Zero-Dependency ANSI-to-SVG Renderer & Multi-Host Lossless PNG Uploader
 # ==============================================================================
+svg_output_target_path() {
+    local suffix="$1"
+    local svg_ext="${OUTPUT_FILE##*.}"
+    local svg_base="${OUTPUT_FILE%.*}"
+    printf '%s_%s.%s\n' "$svg_base" "$suffix" "$svg_ext"
+}
+
 render_report_svg() {
-    local win_title="$1" out_svg="$2"
+    local win_title="$1" out_svg="$2" excl="${3:-0}"
+    if ((excl == 1)); then
+        if [[ -e "$out_svg" || -L "$out_svg" ]] || ! ( set -o noclobber; render_report_svg "$win_title" "$out_svg" 0 ) 2>/dev/null; then
+            echo -e "${Font_Red}${Font_B}${L[err_out_exists]}${Font_Suffix}" >&2
+            return 10
+        fi
+        return 0
+    fi
     LC_ALL=C awk -v TITLE="$win_title" '
     BEGIN {
         for (i = 1; i < 256; i++) {
@@ -1457,29 +2108,42 @@ render_report_svg() {
         n_lines = 0
         clip_id = 0
     }
-    function xml_esc(s,   r) {
-        r = s
-        gsub(/&/, "\\&amp;", r)
-        gsub(/</, "\\&lt;", r)
-        gsub(/>/, "\\&gt;", r)
-        gsub(/"/, "\\&quot;", r)
+    function xml_esc(s,   i, n, b, r, ch) {
+        r = ""
+        n = length(s)
+        for (i = 1; i <= n; i++) {
+            ch = substr(s, i, 1)
+            b = ord[ch] + 0
+            if ((b < 32 && b != 9 && b != 10 && b != 13) || b == 127) continue
+            if (ch == "&") r = r "&amp;"
+            else if (ch == "<") r = r "&lt;"
+            else if (ch == ">") r = r "&gt;"
+            else if (ch == "\"") r = r "&quot;"
+            else r = r ch
+        }
         return r
     }
-    function char_step(s, idx, slen,   b1, b2, b3) {
+    function char_step(s, idx, slen,   b1, b2, b3, b4) {
+        STEP_BAD = 0
         b1 = ord[substr(s, idx, 1)] + 0
-        if (b1 < 32 || b1 == 127) { STEP_LEN = 1; STEP_W = (b1 == 9 ? 1 : 0); return }
+        if (b1 < 32 || b1 == 127) { STEP_LEN = 1; STEP_W = (b1 == 9 ? 1 : 0); STEP_BAD = (b1 != 9); return }
         if (b1 < 128) { STEP_LEN = 1; STEP_W = 1; return }
-        if (b1 >= 192 && b1 < 224) {
-            STEP_LEN = (idx + 1 <= slen ? 2 : 1)
-            b2 = (STEP_LEN == 2 ? ord[substr(s, idx + 1, 1)] + 0 : 0)
+        if (b1 >= 194 && b1 < 224) {
+            if (idx + 1 > slen) { STEP_LEN = 1; STEP_W = 1; STEP_BAD = 1; return }
+            b2 = ord[substr(s, idx + 1, 1)] + 0
+            if (b2 < 128 || b2 >= 192) { STEP_LEN = 1; STEP_W = 1; STEP_BAD = 1; return }
+            STEP_LEN = 2
             STEP_W = (b1 == 204 || (b1 == 205 && b2 < 176)) ? 0 : 1
             return
         }
         if (b1 >= 224 && b1 < 240) {
-            if (idx + 2 > slen) { STEP_LEN = 1; STEP_W = 1; return }
-            STEP_LEN = 3
+            if (idx + 2 > slen) { STEP_LEN = 1; STEP_W = 1; STEP_BAD = 1; return }
             b2 = ord[substr(s, idx + 1, 1)] + 0
             b3 = ord[substr(s, idx + 2, 1)] + 0
+            if (b2 < 128 || b2 >= 192 || b3 < 128 || b3 >= 192 || (b1 == 224 && b2 < 160) || (b1 == 237 && b2 >= 160)) {
+                STEP_LEN = 1; STEP_W = 1; STEP_BAD = 1; return
+            }
+            STEP_LEN = 3
             if ((b1 == 226 && b2 == 128 && b3 >= 139 && b3 <= 143) ||
                 (b1 == 239 && b2 == 184 && b3 <= 143) ||
                 (b1 == 239 && b2 == 187 && b3 == 191)) { STEP_W = 0; return }
@@ -1499,11 +2163,19 @@ render_report_svg() {
             }
             STEP_W = 1; return
         }
-        if (b1 >= 240) {
-            STEP_LEN = (idx + 3 <= slen ? 4 : 1)
+        if (b1 >= 240 && b1 <= 244) {
+            if (idx + 3 > slen) { STEP_LEN = 1; STEP_W = 1; STEP_BAD = 1; return }
+            b2 = ord[substr(s, idx + 1, 1)] + 0
+            b3 = ord[substr(s, idx + 2, 1)] + 0
+            b4 = ord[substr(s, idx + 3, 1)] + 0
+            if (b2 < 128 || b2 >= 192 || b3 < 128 || b3 >= 192 || b4 < 128 || b4 >= 192 ||
+                (b1 == 240 && b2 < 144) || (b1 == 244 && b2 >= 144)) {
+                STEP_LEN = 1; STEP_W = 1; STEP_BAD = 1; return
+            }
+            STEP_LEN = 4
             STEP_W = 2; return
         }
-        STEP_LEN = 1; STEP_W = 1
+        STEP_LEN = 1; STEP_W = 1; STEP_BAD = 1
     }
     function line_cols(s,   slen, idx, col, b1, j, ch) {
         slen = length(s)
@@ -1639,9 +2311,13 @@ render_report_svg() {
                 char_step(s, idx, slen)
                 blen = STEP_LEN
                 cw = STEP_W
+                if (STEP_BAD && cw == 0) {
+                    idx += blen
+                    continue
+                }
 
                 n_ch++
-                c_ch[n_ch] = substr(s, idx, blen)
+                c_ch[n_ch] = STEP_BAD ? "?" : substr(s, idx, blen)
                 c_col[n_ch] = col
                 c_w[n_ch] = cw
                 c_fg[n_ch] = fg
@@ -1809,9 +2485,40 @@ render_report_svg() {
                 }
             }
 
+            has_hl_arrow = 0
+            for (q = 1; q < n_ch; q++) {
+                if (c_col[q] >= 16 && c_ch[q] == "-" && c_ch[q + 1] == ">" && c_fg[q] == "#fbbf24") {
+                    has_hl_arrow = 1
+                    break
+                }
+            }
+
             k = 1
             while (k <= n_ch) {
                 if (c_bg[k] != "" || c_i[k] != 0 || c_ch[k] == " ") { k++; continue }
+                if (has_hl_arrow && c_col[k] >= 16) {
+                    sc = c_col[k]
+                    printf "<text x=\"%.1f\" y=\"%.1f\" font-family=\"%s\" font-size=\"14\" xml:space=\"preserve\">", \
+                        base_x + sc * CELL_W, text_y, FF
+                    while (k <= n_ch && c_bg[k] == "" && c_i[k] == 0) {
+                        if (c_ch[k] == " " && (k + 1 > n_ch || c_ch[k + 1] == " ")) break
+                        sfg = (c_d[k] ? "#64748b" : (c_fg[k] != "" ? c_fg[k] : "#e2e8f0"))
+                        sb_fl = c_b[k]
+                        sd_fl = c_d[k]
+                        stok = ""
+                        while (k <= n_ch && c_bg[k] == "" && c_i[k] == 0) {
+                            if (c_ch[k] == " " && (k + 1 > n_ch || c_ch[k + 1] == " ")) break
+                            nfg = (c_d[k] ? "#64748b" : (c_fg[k] != "" ? c_fg[k] : "#e2e8f0"))
+                            if (c_ch[k] != " " && (nfg != sfg || c_b[k] != sb_fl || c_d[k] != sd_fl)) break
+                            stok = stok c_ch[k]
+                            k++
+                        }
+                        sw_attr = (sb_fl ? " font-weight=\"700\"" : "")
+                        printf "<tspan fill=\"%s\"%s>%s</tspan>", sfg, sw_attr, xml_esc(stok)
+                    }
+                    printf "</text>\n"
+                    continue
+                }
                 ts = k
                 orig_fg = c_fg[k]
                 tb = c_b[k]; td = c_d[k]
@@ -1886,14 +2593,7 @@ upload_report_image() {
     fi
 
     _img_curl() {
-        local out=""
-        if ((${#net_args[@]} > 0)); then
-            out=$(curl -q -A "$UA_CHROME" "${net_args[@]}" "$@" 2>/dev/null || true)
-        fi
-        if [[ -z "$out" ]]; then
-            out=$(curl -q -A "$UA_CHROME" "$@" 2>/dev/null || true)
-        fi
-        printf '%s' "$out"
+        curl -q -A "$UA_CHROME" "${net_args[@]}" "$@" 2>/dev/null || true
     }
 
     local pv_resp pv_id="" pv_url="" pv_del=""
@@ -1909,12 +2609,7 @@ upload_report_image() {
         local enc_url wsrv_url png_hdr=""
         enc_url=$(jq -rn --arg u "$pv_url" '$u|@uri' 2>/dev/null || true)
         wsrv_url="https://wsrv.nl/?url=${enc_url}&output=png"
-        if ((${#net_args[@]} > 0)); then
-            curl -q -A "$UA_CHROME" "${net_args[@]}" -fsS --max-time 22 "$wsrv_url" -o "$png_path" 2>/dev/null || true
-        fi
-        if [[ ! -s "$png_path" ]]; then
-            curl -q -A "$UA_CHROME" -fsS --max-time 22 "$wsrv_url" -o "$png_path" 2>/dev/null || true
-        fi
+        curl -q -A "$UA_CHROME" "${net_args[@]}" -fsS --max-time 22 "$wsrv_url" -o "$png_path" 2>/dev/null || true
         if [[ -s "$png_path" ]]; then
             png_hdr=$(od -An -N4 -tx1 "$png_path" 2>/dev/null | tr -d ' \n' || true)
             [[ "$png_hdr" == "89504e47" ]] && png_ok=1
@@ -1950,7 +2645,7 @@ upload_report_image() {
 
     if [[ "$img_url" =~ ^https://[^[:space:]]+$ ]]; then
         if [[ -n "$pv_id" && -n "$pv_del" ]]; then
-            curl -q -A "$UA_CHROME" -fsS --max-time 8 -X DELETE -H "Authorization: Bearer ${pv_del}" \
+            curl -q -A "$UA_CHROME" "${net_args[@]}" -fsS --max-time 8 -X DELETE -H "Authorization: Bearer ${pv_del}" \
                 "${pv_api}/${pv_id}" >/dev/null 2>&1 || true
         fi
     elif [[ "$pv_url" =~ ^https://[^[:space:]]+$ ]]; then
@@ -1982,14 +2677,7 @@ upload_markdown_paste() {
 
     _paste_curl() {
         local ua="$1"; shift
-        local out=""
-        if ((${#net_args[@]} > 0)); then
-            out=$(curl -q -A "$ua" "${net_args[@]}" "$@" 2>/dev/null || true)
-        fi
-        if [[ -z "$out" ]]; then
-            out=$(curl -q -A "$ua" "$@" 2>/dev/null || true)
-        fi
-        printf '%s' "$out"
+        curl -q -A "$ua" "${net_args[@]}" "$@" 2>/dev/null || true
     }
 
     # 1. Primary: pastes.dev (VS Code Monaco dark UI + 1-click Copy + Raw endpoint)

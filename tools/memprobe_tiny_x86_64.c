@@ -2,18 +2,20 @@
  * Copyright (c) 2026 Stance-git
  * SPDX-License-Identifier: AGPL-3.0-only
  *
- * Freestanding Linux x86_64 DRAM Bandwidth, L1/L2/L3/DRAM Pointer-Chasing
- * Latency Ladder & vCPU Scheduling Wakeup Jitter Probe.
+ * Freestanding Linux x86_64 SIMD Non-Temporal DRAM Bandwidth (AVX-512/AVX2/SSE2),
+ * L1/L2/L3/DRAM Pointer-Chasing Latency Ladder & vCPU Wakeup Jitter Probe.
  * Zero libc dependency (raw Linux syscalls: write, mmap, nanosleep, clock_gettime, exit_group).
- * Build: gcc -nostdlib -static -O3 -fno-tree-loop-distribute-patterns -fno-stack-protector \
- *            -fno-ident -fno-asynchronous-unwind-tables -Wl,--build-id=none -s \
- *            tools/memprobe_tiny_x86_64.c -o memprobe_tiny
+ * Build: gcc -ffreestanding -nostdlib -static -O3 -fno-tree-loop-distribute-patterns \
+ *            -fno-stack-protector -fno-ident -fno-asynchronous-unwind-tables \
+ *            -Wl,--build-id=none -s tools/memprobe_tiny_x86_64.c -o memprobe_tiny
  * Output: write_mbs|read_mbs|copy_mbs|dram_ns|l1_ns|l2_ns|l3_ns|jit_p50_us|jit_p99_us
  */
 typedef unsigned long size_t;
 typedef unsigned long uint64_t;
 typedef unsigned int uint32_t;
-struct timespec { long tv_sec; long tv_nsec; };
+struct k_timespec { long tv_sec; long tv_nsec; };
+
+#include <immintrin.h>
 
 static inline long sys1(long n, long a) {
     long r; __asm__ volatile("syscall" : "=a"(r) : "a"(n), "D"(a) : "rcx", "r11", "memory"); return r;
@@ -33,7 +35,7 @@ static inline void *sys_mmap(size_t len) {
     return (r < 0 && r > -4096) ? (void *)0 : (void *)r;
 }
 static uint64_t now_ns(void) {
-    struct timespec ts;
+    struct k_timespec ts;
     sys2(228, 1 /* CLOCK_MONOTONIC */, (long)&ts);
     return (uint64_t)ts.tv_sec * 1000000000ULL + (uint64_t)ts.tv_nsec;
 }
@@ -47,6 +49,167 @@ static int u64_to_dec1(char *out, uint64_t tenths) {
     out[p++] = (char)('0' + frac);
     return p;
 }
+static inline uint64_t rate_mbs_tenths(uint64_t total_mb, uint64_t dt_ns) {
+    if (dt_ns == 0 || total_mb == 0) return 0;
+    double mbs = ((double)total_mb * 1000000000.0) / (double)dt_ns;
+    return (uint64_t)(mbs * 10.0 + 0.5);
+}
+
+/* Runtime SIMD level detector: 2 = AVX-512F, 1 = AVX2, 0 = SSE2 */
+static int detect_mem_simd(void) {
+    uint32_t eax, ebx, ecx, edx, max_leaf;
+    __asm__ volatile("cpuid" : "=a"(max_leaf), "=b"(ebx), "=c"(ecx), "=d"(edx) : "a"(0));
+    if (max_leaf < 7) return 0;
+    __asm__ volatile("cpuid" : "=a"(eax), "=b"(ebx), "=c"(ecx), "=d"(edx) : "a"(1), "c"(0));
+    if (!((ecx >> 27) & 1) || !((ecx >> 28) & 1)) return 0;
+    uint32_t xlo, xhi;
+    __asm__ volatile("xgetbv" : "=a"(xlo), "=d"(xhi) : "c"(0));
+    uint64_t xcr0 = ((uint64_t)xhi << 32) | xlo;
+    if ((xcr0 & 0x6ULL) != 0x6ULL) return 0;
+    uint32_t b7, c7, d7;
+    __asm__ volatile("cpuid" : "=a"(eax), "=b"(b7), "=c"(c7), "=d"(d7) : "a"(7), "c"(0));
+    if (((xcr0 & 0xE6ULL) == 0xE6ULL) && ((b7 >> 16) & 1)) return 2;
+    if ((b7 >> 5) & 1) return 1;
+    return 0;
+}
+
+__attribute__((target("avx512f")))
+static void nt_write_avx512(uint64_t *dst, size_t bytes, uint64_t seed) {
+    __m512i v0 = _mm512_set_epi64(seed ^ 0x77ULL, ~seed, seed + 0x55AAULL, seed ^ 0xAA55ULL,
+                                  seed + 0x1234ULL, ~(seed + 7ULL), seed ^ 0xF00DULL, seed);
+    __m512i step = _mm512_set1_epi64(0x9E3779B97F4A7C15ULL);
+    unsigned char *p = (unsigned char *)dst;
+    for (size_t off = 0; off + 256 <= bytes; off += 256) {
+        _mm512_stream_si512((__m512i *)(p + off + 0), v0);
+        v0 = _mm512_add_epi64(v0, step);
+        _mm512_stream_si512((__m512i *)(p + off + 64), v0);
+        _mm512_stream_si512((__m512i *)(p + off + 128), v0);
+        _mm512_stream_si512((__m512i *)(p + off + 192), v0);
+    }
+    _mm_sfence();
+}
+
+__attribute__((target("avx2")))
+static void nt_write_avx2(uint64_t *dst, size_t bytes, uint64_t seed) {
+    __m256i v0 = _mm256_set_epi64x(seed ^ 0x77ULL, ~seed, seed + 0x55AAULL, seed);
+    __m256i step = _mm256_set1_epi64x(0x9E3779B97F4A7C15ULL);
+    unsigned char *p = (unsigned char *)dst;
+    for (size_t off = 0; off + 128 <= bytes; off += 128) {
+        _mm256_stream_si256((__m256i *)(p + off + 0), v0);
+        v0 = _mm256_add_epi64(v0, step);
+        _mm256_stream_si256((__m256i *)(p + off + 32), v0);
+        _mm256_stream_si256((__m256i *)(p + off + 64), v0);
+        _mm256_stream_si256((__m256i *)(p + off + 96), v0);
+    }
+    _mm_sfence();
+}
+
+static void nt_write_sse2(uint64_t *dst, size_t bytes, uint64_t seed) {
+    __m128i v0 = _mm_set_epi64x(~seed, seed);
+    __m128i step = _mm_set1_epi64x(0x9E3779B97F4A7C15ULL);
+    unsigned char *p = (unsigned char *)dst;
+    for (size_t off = 0; off + 64 <= bytes; off += 64) {
+        _mm_stream_si128((__m128i *)(p + off + 0), v0);
+        v0 = _mm_add_epi64(v0, step);
+        _mm_stream_si128((__m128i *)(p + off + 16), v0);
+        _mm_stream_si128((__m128i *)(p + off + 32), v0);
+        _mm_stream_si128((__m128i *)(p + off + 48), v0);
+    }
+    _mm_sfence();
+}
+
+__attribute__((target("avx512f")))
+static uint64_t wide_read_avx512(const uint64_t *src, size_t bytes) {
+    __m512i a0 = _mm512_setzero_si512(), a1 = _mm512_setzero_si512();
+    __m512i a2 = _mm512_setzero_si512(), a3 = _mm512_setzero_si512();
+    const unsigned char *p = (const unsigned char *)src;
+    for (size_t off = 0; off + 256 <= bytes; off += 256) {
+        a0 = _mm512_add_epi64(a0, _mm512_load_si512((const __m512i *)(p + off + 0)));
+        a1 = _mm512_add_epi64(a1, _mm512_load_si512((const __m512i *)(p + off + 64)));
+        a2 = _mm512_add_epi64(a2, _mm512_load_si512((const __m512i *)(p + off + 128)));
+        a3 = _mm512_add_epi64(a3, _mm512_load_si512((const __m512i *)(p + off + 192)));
+    }
+    a0 = _mm512_add_epi64(_mm512_add_epi64(a0, a1), _mm512_add_epi64(a2, a3));
+    return (uint64_t)_mm_cvtsi128_si64(_mm512_castsi512_si128(a0));
+}
+
+__attribute__((target("avx2")))
+static uint64_t wide_read_avx2(const uint64_t *src, size_t bytes) {
+    __m256i a0 = _mm256_setzero_si256(), a1 = _mm256_setzero_si256();
+    __m256i a2 = _mm256_setzero_si256(), a3 = _mm256_setzero_si256();
+    const unsigned char *p = (const unsigned char *)src;
+    for (size_t off = 0; off + 128 <= bytes; off += 128) {
+        a0 = _mm256_add_epi64(a0, _mm256_load_si256((const __m256i *)(p + off + 0)));
+        a1 = _mm256_add_epi64(a1, _mm256_load_si256((const __m256i *)(p + off + 32)));
+        a2 = _mm256_add_epi64(a2, _mm256_load_si256((const __m256i *)(p + off + 64)));
+        a3 = _mm256_add_epi64(a3, _mm256_load_si256((const __m256i *)(p + off + 96)));
+    }
+    a0 = _mm256_add_epi64(_mm256_add_epi64(a0, a1), _mm256_add_epi64(a2, a3));
+    return (uint64_t)_mm_cvtsi128_si64(_mm256_castsi256_si128(a0));
+}
+
+static uint64_t wide_read_sse2(const uint64_t *src, size_t bytes) {
+    __m128i a0 = _mm_setzero_si128(), a1 = _mm_setzero_si128();
+    const unsigned char *p = (const unsigned char *)src;
+    for (size_t off = 0; off + 64 <= bytes; off += 64) {
+        a0 = _mm_add_epi64(a0, _mm_load_si128((const __m128i *)(p + off + 0)));
+        a1 = _mm_add_epi64(a1, _mm_load_si128((const __m128i *)(p + off + 16)));
+        a0 = _mm_add_epi64(a0, _mm_load_si128((const __m128i *)(p + off + 32)));
+        a1 = _mm_add_epi64(a1, _mm_load_si128((const __m128i *)(p + off + 48)));
+    }
+    return (uint64_t)_mm_cvtsi128_si64(_mm_add_epi64(a0, a1));
+}
+
+__attribute__((target("avx512f")))
+static void nt_copy_avx512(uint64_t *dst, const uint64_t *src, size_t bytes) {
+    unsigned char *d = (unsigned char *)dst;
+    const unsigned char *s = (const unsigned char *)src;
+    for (size_t off = 0; off + 256 <= bytes; off += 256) {
+        __m512i v0 = _mm512_load_si512((const __m512i *)(s + off + 0));
+        __m512i v1 = _mm512_load_si512((const __m512i *)(s + off + 64));
+        __m512i v2 = _mm512_load_si512((const __m512i *)(s + off + 128));
+        __m512i v3 = _mm512_load_si512((const __m512i *)(s + off + 192));
+        _mm512_stream_si512((__m512i *)(d + off + 0), v0);
+        _mm512_stream_si512((__m512i *)(d + off + 64), v1);
+        _mm512_stream_si512((__m512i *)(d + off + 128), v2);
+        _mm512_stream_si512((__m512i *)(d + off + 192), v3);
+    }
+    _mm_sfence();
+}
+
+__attribute__((target("avx2")))
+static void nt_copy_avx2(uint64_t *dst, const uint64_t *src, size_t bytes) {
+    unsigned char *d = (unsigned char *)dst;
+    const unsigned char *s = (const unsigned char *)src;
+    for (size_t off = 0; off + 128 <= bytes; off += 128) {
+        __m256i v0 = _mm256_load_si256((const __m256i *)(s + off + 0));
+        __m256i v1 = _mm256_load_si256((const __m256i *)(s + off + 32));
+        __m256i v2 = _mm256_load_si256((const __m256i *)(s + off + 64));
+        __m256i v3 = _mm256_load_si256((const __m256i *)(s + off + 96));
+        _mm256_stream_si256((__m256i *)(d + off + 0), v0);
+        _mm256_stream_si256((__m256i *)(d + off + 32), v1);
+        _mm256_stream_si256((__m256i *)(d + off + 64), v2);
+        _mm256_stream_si256((__m256i *)(d + off + 96), v3);
+    }
+    _mm_sfence();
+}
+
+static void nt_copy_sse2(uint64_t *dst, const uint64_t *src, size_t bytes) {
+    unsigned char *d = (unsigned char *)dst;
+    const unsigned char *s = (const unsigned char *)src;
+    for (size_t off = 0; off + 64 <= bytes; off += 64) {
+        __m128i v0 = _mm_load_si128((const __m128i *)(s + off + 0));
+        __m128i v1 = _mm_load_si128((const __m128i *)(s + off + 16));
+        __m128i v2 = _mm_load_si128((const __m128i *)(s + off + 32));
+        __m128i v3 = _mm_load_si128((const __m128i *)(s + off + 48));
+        _mm_stream_si128((__m128i *)(d + off + 0), v0);
+        _mm_stream_si128((__m128i *)(d + off + 16), v1);
+        _mm_stream_si128((__m128i *)(d + off + 32), v2);
+        _mm_stream_si128((__m128i *)(d + off + 48), v3);
+    }
+    _mm_sfence();
+}
+
 static uint64_t chase_lat_tenths_ns(uint64_t *a, uint32_t *perm, size_t span_bytes, size_t steps, volatile uint64_t *sink_p) {
     size_t n_nodes = span_bytes / 64ULL;
     if (n_nodes < 16 || !perm) return 0;
@@ -84,6 +247,7 @@ void __attribute__((used)) c_main(int argc, char **argv) {
         while (*s >= '0' && *s <= '9') { v = v * 10 + (*s - '0'); s++; }
         if (v >= 16 && v <= 2048) mb = (size_t)v;
     }
+    int simd = detect_mem_simd();
     size_t bytes = mb * 1024ULL * 1024ULL;
     size_t words = bytes / 8;
     uint64_t *a = (uint64_t *)sys_mmap(bytes);
@@ -100,38 +264,40 @@ void __attribute__((used)) c_main(int argc, char **argv) {
         b[i] = ~r1; b[i+1] = r2;  b[i+2] = r2 ^ 0x5A5AA5A55A5AA5A5ULL; b[i+3] = r1 + (uint64_t)i;
     }
 
-    /* 1. Sequential Write (unique per-cacheline pattern prevents KSM/compression folding) */
+    /* 1. Sequential Write (Non-temporal streaming stores bypass RFO cache-allocate overhead) */
     uint64_t t0 = now_ns(), dt = 0, passes = 0;
     do {
-        volatile uint64_t *p = a; uint64_t v = 0x123456789ABCDEF0ULL + passes * 0x9E3779B97F4A7C15ULL;
-        for (size_t i = 0; i < words; i += 4) {
-            uint64_t m = v ^ (uint64_t)i;
-            p[i] = m; p[i+1] = ~m; p[i+2] = m + 0x55AA55AA55AA55AAULL; p[i+3] = m ^ 0xAA55AA55AA55AA55ULL;
-        }
+        uint64_t seed = 0x123456789ABCDEF0ULL + passes * 0x9E3779B97F4A7C15ULL;
+        if (simd == 2) nt_write_avx512(a, bytes, seed);
+        else if (simd == 1) nt_write_avx2(a, bytes, seed);
+        else nt_write_sse2(a, bytes, seed);
         passes++; dt = now_ns() - t0;
-    } while (dt < 650000000ULL && passes < 64);
-    uint64_t w_t = (mb * passes * 10000000000ULL) / (dt ? dt : 1);
+    } while (dt < 550000000ULL && passes < 64);
+    uint64_t w_t = rate_mbs_tenths(mb * passes, dt);
 
-    /* 2. Sequential Read */
+    /* 2. Sequential Read (Wide SIMD load reduction alternating across both A and B spans = 2 * mb working set) */
     t0 = now_ns(); passes = 0;
     volatile uint64_t sink = 0;
     do {
-        uint64_t s0 = 0, s1 = 0, s2 = 0, s3 = 0; const uint64_t *p = a;
-        for (size_t i = 0; i < words; i += 4) { s0 += p[i]; s1 += p[i+1]; s2 += p[i+2]; s3 += p[i+3]; }
-        sink = sink ^ (s0 + s1 + s2 + s3);
+        const uint64_t *rsrc = (passes & 1ULL) ? b : a;
+        uint64_t acc = (simd == 2) ? wide_read_avx512(rsrc, bytes)
+                     : (simd == 1) ? wide_read_avx2(rsrc, bytes)
+                                   : wide_read_sse2(rsrc, bytes);
+        sink = sink ^ acc;
         passes++; dt = now_ns() - t0;
-    } while (dt < 650000000ULL && passes < 64);
-    uint64_t r_t = (mb * passes * 10000000000ULL) / (dt ? dt : 1);
+    } while (dt < 550000000ULL && passes < 64);
+    uint64_t r_t = rate_mbs_tenths(mb * passes, dt);
 
-    /* 3. Memory Copy (ERMS/FSRM rep movsq) */
+    /* 3. Memory Copy (STREAM Copy convention: Read src + Non-temporal Write dst = 2 * mb DRAM bus traffic) */
     t0 = now_ns(); passes = 0;
     do {
-        void *dst = b; const void *src = a; size_t cnt = words;
-        __asm__ volatile("rep movsq" : "+D"(dst), "+S"(src), "+c"(cnt) :: "memory");
+        if (simd == 2) nt_copy_avx512(b, a, bytes);
+        else if (simd == 1) nt_copy_avx2(b, a, bytes);
+        else nt_copy_sse2(b, a, bytes);
         a[passes % words] ^= sink;
         passes++; dt = now_ns() - t0;
-    } while (dt < 650000000ULL && passes < 64);
-    uint64_t c_t = (mb * passes * 10000000000ULL) / (dt ? dt : 1);
+    } while (dt < 550000000ULL && passes < 64);
+    uint64_t c_t = rate_mbs_tenths(mb * 2ULL * passes, dt);
 
     /* 4. Cache & DRAM Latency Ladder: 16KB (L1) -> 256KB (L2) -> 8MB (L3) -> up to 256MB (DRAM, penetrates 96-192MB server L3) */
     size_t dram_mb = (mb >= 256 ? 256 : (mb >= 128 ? 128 : (mb >= 64 ? 64 : mb)));
@@ -150,7 +316,7 @@ void __attribute__((used)) c_main(int argc, char **argv) {
     uint64_t *jit = (uint64_t *)sys_mmap(512 * sizeof(uint64_t));
     uint64_t p50_t = 0, p99_t = 0;
     if (jit) {
-        struct timespec req;
+        struct k_timespec req;
         size_t cnt = 0;
         for (size_t k = 0; k < 484; k++) {
             req.tv_sec = 0;

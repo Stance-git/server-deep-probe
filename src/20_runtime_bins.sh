@@ -12,7 +12,7 @@ PREFETCH_BINS_PID=""
 SDP_CA_BUNDLE=""
 
 init_ephemeral_workspace() {
-    local live_avail_kb=0 tmp_fs="" tmp_free_kb=0
+    local live_avail_kb=-1 tmp_fs="" tmp_free_kb=0
     IFS='|' read -r _ live_avail_kb _ _ <<<"$(read_live_mem_kb)"
     if [[ -d /tmp ]]; then
         read -r _ tmp_fs tmp_free_kb _ < <(df -PTk /tmp 2>/dev/null | awk 'NR==2 {print $1, $2, $5, $7}')
@@ -22,7 +22,7 @@ init_ephemeral_workspace() {
     # On low-RAM hosts (<2 GiB available) where /tmp is tmpfs/ramfs (or /tmp has <1 GiB free),
     # place WORK_ROOT on real disk (/var/tmp or $ORIG_HOME) so ~280 MB of extracted tools never eat physical RAM.
     WORK_ROOT=""
-    if [[ "$tmp_fs" =~ ^(tmpfs|ramfs|devtmpfs)$ ]] && (( (live_avail_kb > 0 && live_avail_kb < 2097152) || tmp_free_kb < 1048576 )); then
+    if [[ "$tmp_fs" =~ ^(tmpfs|ramfs|devtmpfs)$ ]] && (( (live_avail_kb >= 0 && live_avail_kb < 2097152) || tmp_free_kb < 1048576 )); then
         local d_cand d_fs d_kb
         for d_cand in "/var/tmp" "${ORIG_HOME:-}"; do
             [[ -n "$d_cand" && -d "$d_cand" && -w "$d_cand" ]] || continue
@@ -80,25 +80,43 @@ _bootstrap_raw_fetch() {
     if command -v curl >/dev/null 2>&1; then
         local -a c_extra=()
         ((allow_insec == 1)) && c_extra+=(-k)
+        if [[ -n "$RAW_PROXY" ]]; then
+            [[ -n "$USE_NIC" ]] && c_extra+=(--interface "$USE_NIC")
+            c_extra+=(-x "$PROXY_REMOTE")
+        elif [[ -n "$USE_NIC" ]]; then
+            c_extra+=(--noproxy '*' --interface "$USE_NIC")
+        fi
         if curl -q -A "$UA_CHROME" "${c_extra[@]}" -fsSL --connect-timeout 6 --max-time "$max_t" "$url" -o "$dest" 2>/dev/null && [[ -s "$dest" ]]; then
             return 0
         fi
+        # Do not fall through to unproxied/unbound wget/python if user mandated -i or -x
+        [[ -n "$RAW_PROXY" || -n "$USE_NIC" ]] && { rm -f "$dest" 2>/dev/null || true; return 1; }
     fi
     if command -v wget >/dev/null 2>&1; then
         local -a w_extra=()
         ((allow_insec == 1)) && w_extra+=(--no-check-certificate)
-        if wget -q "${w_extra[@]}" -U "$UA_CHROME" -T "$max_t" -O "$dest" "$url" 2>/dev/null && [[ -s "$dest" ]] || \
-           wget -q -O "$dest" "$url" 2>/dev/null && [[ -s "$dest" ]]; then
-            return 0
+        [[ -n "$USE_NIC" ]] && is_valid_ipv4 "$USE_NIC" && w_extra+=(--bind-address="$USE_NIC")
+        if [[ -n "$RAW_PROXY" && $PROXY_IS_SOCKS -eq 0 ]]; then
+            if https_proxy="$PROXY_REMOTE" http_proxy="$PROXY_REMOTE" wget -q "${w_extra[@]}" -U "$UA_CHROME" -T "$max_t" -O "$dest" "$url" 2>/dev/null && [[ -s "$dest" ]]; then
+                return 0
+            fi
+        elif [[ -z "$RAW_PROXY" ]]; then
+            if wget -q "${w_extra[@]}" -U "$UA_CHROME" -T "$max_t" -O "$dest" "$url" 2>/dev/null && [[ -s "$dest" ]]; then
+                return 0
+            fi
         fi
     fi
-    if command -v python3 >/dev/null 2>&1; then
-        if python3 -B - "$url" "$dest" "$max_t" "$UA_CHROME" "$allow_insec" 2>/dev/null <<'PY' && [[ -s "$dest" ]]; then
+    if command -v python3 >/dev/null 2>&1 && [[ -z "$USE_NIC" ]] && { [[ -z "$RAW_PROXY" ]] || [[ $PROXY_IS_SOCKS -eq 0 ]]; }; then
+        if python3 -B - "$url" "$dest" "$max_t" "$UA_CHROME" "$allow_insec" "$PROXY_REMOTE" 2>/dev/null <<'PY' && [[ -s "$dest" ]]; then
 import ssl, sys, urllib.request
-url, dest, t, ua, insec = sys.argv[1], sys.argv[2], int(sys.argv[3]), sys.argv[4], int(sys.argv[5])
+url, dest, t, ua, insec, px = sys.argv[1], sys.argv[2], int(sys.argv[3]), sys.argv[4], int(sys.argv[5]), sys.argv[6]
 ctx = ssl._create_unverified_context() if insec else ssl.create_default_context()
+handlers = [urllib.request.HTTPSHandler(context=ctx)]
+if px:
+    handlers.append(urllib.request.ProxyHandler({"http": px, "https": px}))
+opener = urllib.request.build_opener(*handlers)
 req = urllib.request.Request(url, headers={"User-Agent": ua})
-with urllib.request.urlopen(req, timeout=t, context=ctx) as r, open(dest, "wb") as f:
+with opener.open(req, timeout=t) as r, open(dest, "wb") as f:
     f.write(r.read())
 PY
             return 0
@@ -123,9 +141,14 @@ bootstrap_ephemeral_ca_bundle() {
         fi
     done
     local eph_ca="$WORK_ROOT/cacert.pem"
-    if _bootstrap_raw_fetch "${REPO_DEPS_MIRROR_BASE}/cacert.pem" "$eph_ca" 20 1 || \
+    # Try verified TLS first (e.g. hashed /etc/ssl/certs or Python built-in cert store), fallback only on stripped bare rootfs
+    if _bootstrap_raw_fetch "${REPO_DEPS_MIRROR_BASE}/cacert.pem" "$eph_ca" 20 0 || \
+       _bootstrap_raw_fetch "https://curl.se/ca/cacert.pem" "$eph_ca" 25 0 || \
+       _bootstrap_raw_fetch "${REPO_DEPS_MIRROR_BASE}/cacert.pem" "$eph_ca" 20 1 || \
        _bootstrap_raw_fetch "https://curl.se/ca/cacert.pem" "$eph_ca" 25 1; then
-        if grep -q "BEGIN CERTIFICATE" "$eph_ca" 2>/dev/null; then
+        local cert_cnt=0
+        cert_cnt=$(grep -c "BEGIN CERTIFICATE" "$eph_ca" 2>/dev/null || echo 0)
+        if ((cert_cnt >= 50)) && grep -q "ISRG Root X1" "$eph_ca" 2>/dev/null; then
             SDP_CA_BUNDLE="$eph_ca"
             export CURL_CA_BUNDLE="$eph_ca"
             export SSL_CERT_FILE="$eph_ca"
@@ -314,7 +337,8 @@ def query_once(server, qname, qtype, timeout_s):
     return None
 
 def main():
-    ns, qname, qtype_s, timeout_s, tries = None, None, "A", 2.0, 1
+    ns, qnames, qtype_s, timeout_s, tries = None, [], "A", 2.0, 1
+    want_comments, want_short = False, False
     for arg in sys.argv[1:]:
         if arg.startswith("@"):
             ns = arg[1:]
@@ -324,67 +348,87 @@ def main():
         elif arg.startswith("+tries="):
             try: tries = max(1, int(arg.split("=", 1)[1]))
             except Exception: pass
+        elif arg == "+comments":
+            want_comments = True
+        elif arg == "+short":
+            want_short = True
         elif arg.startswith("+") or arg.startswith("-"):
             continue
         elif arg.upper() in QTYPES:
             qtype_s = arg.upper()
-        elif qname is None:
-            qname = arg
-    if not qname:
+        else:
+            qnames.append(arg)
+    if not qnames:
         return 0
     qtype = QTYPES.get(qtype_s, 1)
-    resp = None
-    for srv in get_resolvers(ns):
-        for _ in range(tries):
-            try:
-                resp = query_once(srv, qname, qtype, timeout_s)
-            except Exception:
-                resp = None
+    rcodes = {0: "NOERROR", 1: "FORMERR", 2: "SERVFAIL", 3: "NXDOMAIN", 4: "NOTIMP", 5: "REFUSED"}
+    resolvers = get_resolvers(ns)
+    any_resp = False
+    for qname in qnames:
+        resp = None
+        for srv in resolvers:
+            for _ in range(tries):
+                try:
+                    resp = query_once(srv, qname, qtype, timeout_s)
+                except Exception:
+                    resp = None
+                if resp:
+                    break
             if resp:
                 break
-        if resp:
-            break
-    if not resp or len(resp) < 12:
-        return 0
-    _, flags, qd, an, _, _ = struct.unpack("!HHHHHH", resp[:12])
-    if (flags & 0x000F) != 0 or an == 0:
-        return 0
-    off = 12
-    for _ in range(qd):
-        _, off = dec_name(resp, off)
-        off += 4
-    for _ in range(an):
-        if off >= len(resp):
-            break
-        _, off = dec_name(resp, off)
-        if off + 10 > len(resp):
-            break
-        rtype, _, _, rdlen = struct.unpack("!HHIH", resp[off:off + 10])
-        off += 10
-        rdata = resp[off:off + rdlen]
-        r_off = off
-        off += rdlen
-        if rtype != qtype:
+        if not resp or len(resp) < 12:
             continue
-        if rtype == 1 and len(rdata) == 4:
-            print(socket.inet_ntop(socket.AF_INET, rdata))
-        elif rtype == 28 and len(rdata) == 16:
-            print(socket.inet_ntop(socket.AF_INET6, rdata))
-        elif rtype == 15 and len(rdata) >= 3:
-            pref = struct.unpack("!H", rdata[:2])[0]
-            mx_h, _ = dec_name(resp, r_off + 2)
-            print(f"{pref} {mx_h}")
-        elif rtype in (2, 5, 12):
-            nm, _ = dec_name(resp, r_off)
-            print(nm)
-        elif rtype == 16:
-            p, parts = 0, []
-            while p < len(rdata):
-                tl = rdata[p]; p += 1
-                parts.append(rdata[p:p + tl].decode("utf-8", "replace"))
-                p += tl
-            print('"' + "".join(parts) + '"')
-    return 0
+        any_resp = True
+        rid, flags, qd, an, _, _ = struct.unpack("!HHHHHH", resp[:12])
+        rcode = flags & 0x000F
+        if want_comments and not want_short:
+            rstr = rcodes.get(rcode, f"RCODE{rcode}")
+            print(f";; ->>HEADER<<- opcode: QUERY, status: {rstr}, id: {rid}")
+        if rcode != 0 or an == 0:
+            continue
+        off = 12
+        for _ in range(qd):
+            _, off = dec_name(resp, off)
+            off += 4
+        q_lbl = qname.rstrip(".") + "."
+        for _ in range(an):
+            if off >= len(resp):
+                break
+            an_nm, off = dec_name(resp, off)
+            if off + 10 > len(resp):
+                break
+            rtype, _, ttl, rdlen = struct.unpack("!HHIH", resp[off:off + 10])
+            off += 10
+            rdata = resp[off:off + rdlen]
+            r_off = off
+            off += rdlen
+            if rtype != qtype:
+                continue
+            val = None
+            if rtype == 1 and len(rdata) == 4:
+                val = socket.inet_ntop(socket.AF_INET, rdata)
+            elif rtype == 28 and len(rdata) == 16:
+                val = socket.inet_ntop(socket.AF_INET6, rdata)
+            elif rtype == 15 and len(rdata) >= 3:
+                pref = struct.unpack("!H", rdata[:2])[0]
+                mx_h, _ = dec_name(resp, r_off + 2)
+                val = f"{pref} {mx_h}"
+            elif rtype in (2, 5, 12):
+                nm, _ = dec_name(resp, r_off)
+                val = nm
+            elif rtype == 16:
+                p, parts = 0, []
+                while p < len(rdata):
+                    tl = rdata[p]; p += 1
+                    parts.append(rdata[p:p + tl].decode("utf-8", "replace"))
+                    p += tl
+                val = '"' + "".join(parts) + '"'
+            if val is not None:
+                if want_comments and not want_short:
+                    print(f"{an_nm or q_lbl}\t{ttl}\tIN\t{qtype_s}\t{val}")
+                else:
+                    print(val)
+    return 0 if any_resp else 9
 
 if __name__ == "__main__":
     sys.exit(main())
@@ -432,8 +476,7 @@ _fetch_single_url() {
             -fsSL --connect-timeout 6 --max-time "$max_t" "${r_args[@]}" "$url" -o "$tmp_dl" 2>/dev/null && [[ -s "$tmp_dl" ]]; then
             ok=1
         fi
-    fi
-    if [[ $ok -eq 0 ]]; then
+    else
         if curl -q -A "$UA_CHROME" -fsSL --connect-timeout 6 --max-time "$max_t" "${r_args[@]}" "$url" -o "$tmp_dl" 2>/dev/null && [[ -s "$tmp_dl" ]]; then
             ok=1
         fi
@@ -717,9 +760,10 @@ resolve_gb5_bin() {
 # while early hardware/system inspection runs, eliminating serial download stalls.
 prefetch_runtime_bins_async() {
     [[ "$(uname -s)" == "Linux" ]] || return 0
-    local live_av=0 live_sw=0
+    local live_av=-1 live_sw=0
     IFS='|' read -r _ live_av _ live_sw <<<"$(read_live_mem_kb)"
-    local headroom_kb=$((live_av + live_sw))
+    local eff_av=$((live_av >= 0 ? live_av : 0))
+    local headroom_kb=$((eff_av + live_sw))
     (
         if [[ $RUN_MOD_HW -eq 1 ]]; then
             [[ $SKIP_FIO -eq 0 ]] && ! command -v fio >/dev/null 2>&1 && resolve_fio_bin >/dev/null 2>&1 &

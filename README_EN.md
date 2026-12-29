@@ -105,13 +105,12 @@ git clone https://github.com/Stance-git/server-deep-probe.git && cd server-deep-
 | `au` (AU/NZ) | Binge, SBS On Demand, ABC iView, 9Now, 10 play, BritBox, Paramount+, HBO Max, TVBAnywhere+ |
 | `cn` (CN) | Bilibili CN |
 
-## Build & Test
+## Build
 
-Requires `bash >= 4.0`. Missing tools are bootstrapped in an isolated temporary directory and cleaned up on exit. After editing `src/*.sh`, build and run the test suite:
+Requires `bash >= 4.0`. Missing tools are bootstrapped in an isolated temporary directory and cleaned up on exit. Rebuild standalone `sdp.sh` after editing `src/*.sh`:
 
 ```bash
 bash build.sh
-bash tests/smoke_test.sh
 ```
 
 ## License

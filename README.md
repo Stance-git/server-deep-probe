@@ -105,13 +105,12 @@ git clone https://github.com/Stance-git/server-deep-probe.git && cd server-deep-
 | `au`（大洋洲） | Binge、SBS On Demand、ABC iView、9Now、10 play、BritBox、Paramount+、HBO Max、TVBAnywhere+ |
 | `cn`（中国大陆） | Bilibili 大陆 |
 
-## 构建与测试
+## 构建
 
-运行环境需 `bash >= 4.0`，缺失的检测工具在运行时自动于临时目录隔离准备并在退出时清理。修改 `src/*.sh` 后可执行构建与回归测试：
+运行环境需 `bash >= 4.0`，缺失的检测工具在运行时自动于临时目录隔离准备并在退出时清理。修改 `src/*.sh` 后重新构建单文件 `sdp.sh`：
 
 ```bash
 bash build.sh
-bash tests/smoke_test.sh
 ```
 
 ## 开源协议
